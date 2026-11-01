@@ -44,6 +44,7 @@
   let solarSystemScene = $state<SolarSystemSceneExports | undefined>(undefined)
   let canvasShell = $state<HTMLDivElement | undefined>(undefined)
   let autoRotate = $state(true)
+  let animateOrbits = $state(true)
   let showOrbits = $state(true)
   let cinematic = $state(false)
   let starPresetId = $state(BUILTIN_STAR_PRESETS[0]?.id ?? '')
@@ -124,6 +125,7 @@
               {giantPresets}
               {starSettings}
               {autoRotate}
+              {animateOrbits}
               {showOrbits}
               {cinematic}
               {orbitScale}
@@ -167,6 +169,11 @@
           <span>Auto-rotate bodies</span>
           <input type="checkbox" bind:checked={autoRotate} />
         </label>
+        <label class="toggle-row">
+          <span>Animate orbits</span>
+          <input type="checkbox" bind:checked={animateOrbits} />
+        </label>
+        <p class="hint">Orbital motion pauses during cinematic tours.</p>
         <label class="toggle-row">
           <span>Show orbit lines</span>
           <input type="checkbox" bind:checked={showOrbits} />

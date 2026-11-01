@@ -7,8 +7,8 @@
   import { downloadScenePng as downloadScenePngFile } from '../../utils/downloadScenePng'
   import GasGiant from './GasGiant/GasGiant.svelte'
   import Planetoid from './Planetoid/Planetoid.svelte'
-  import PlanetaryRings from './Rings/PlanetaryRings.svelte'
-  import PlanetaryRingShadow from './Rings/PlanetaryRingShadow.svelte'
+  import PlanetaryRings from './Rings/Rings.svelte'
+  import PlanetaryRingShadow from './Rings/RingShadow.svelte'
   import Star from './Star/Star.svelte'
   import {
     DefaultValues as GasGiantDefaults,
@@ -24,6 +24,9 @@
   import {
     applySeededOrbits,
     DefaultSystemBodies,
+    orbitalPeriod,
+    orbitalPosition,
+    seededAxialTilt,
     type SystemBody,
   } from './SolarSystem/SolarSystemBodies'
   import {
@@ -51,6 +54,7 @@
     starScale?: number
     orbitScale?: number
     autoRotate?: boolean
+    animateOrbits?: boolean
     showOrbits?: boolean
     cinematic?: boolean
     textureSize?: TextureSize
@@ -65,6 +69,7 @@
     starScale = 1.4,
     orbitScale = 1,
     autoRotate = true,
+    animateOrbits = true,
     showOrbits = true,
     cinematic = false,
     textureSize = DefaultTextureSize,
@@ -74,6 +79,9 @@
   // Seed 1 keeps the authored layout and each body's own seed.
   const systemSeed = $derived(seed || 1)
   const bodies = $derived(applySeededOrbits(authoredBodies, systemSeed))
+  const innermostRadius = $derived(
+    bodies.reduce((min, body) => Math.min(min, body.orbitRadius), Infinity)
+  )
   const mixSeed = (bodySeed: number) => (bodySeed + (systemSeed - 1) * 7919) % 1_000_000
 
   type Vec3 = [number, number, number]
@@ -84,6 +92,7 @@
     planeRotation: Vec3
     scale: number
     tilt: number
+    period: number
     settings: PlanetoidSettings & { viewMode: PlanetoidViewMode }
   }
 
@@ -93,6 +102,8 @@
     planeRotation: Vec3
     scale: number
     seed: number
+    tilt: number
+    period: number
     settings: GasGiantSettings
     ringSettings: RingSettings
   }
@@ -247,7 +258,6 @@
       ...PlanetoidDefaults,
       ...preset.settings,
       seed,
-      autoRotate,
       normalTextureSize: textureSize,
       colorTextureSize: textureSize,
       viewMode: 'mesh',
@@ -259,9 +269,7 @@
       ...GasGiantDefaults,
       ...preset.settings,
       enableRings: true,
-      ringTilt: ((seed % 100) - 50) * 0.8,
       seed,
-      autoRotate,
       normalTextureSize: detailTextureSize,
       colorTextureSize: detailTextureSize,
     }
@@ -273,7 +281,6 @@
       ringPalette: settings.ringPalette,
       ringInnerRadius: settings.ringInnerRadius,
       ringOuterRadius: settings.ringOuterRadius,
-      ringTilt: settings.ringTilt,
       ringBandCount: settings.ringBandCount,
       ringBandSharpness: settings.ringBandSharpness,
       ringBandRegularity: settings.ringBandRegularity,
@@ -301,6 +308,8 @@
       planeRotation: orbitPlaneRotation(body),
       scale: body.scale,
       seed: bodySeed,
+      tilt: MathUtils.degToRad(seededAxialTilt(bodySeed)),
+      period: orbitalPeriod(body.orbitRadius, innermostRadius),
       settings,
       ringSettings: toRingSettings(settings),
     }
@@ -309,8 +318,31 @@
   const sunSettings: StarSettings = $derived({
     ...starSettings,
     seed: mixSeed(starSettings.seed),
-    autoRotate,
     colorTextureSize: detailTextureSize,
+  })
+
+  const sunTilt = $derived(MathUtils.degToRad(seededAxialTilt(mixSeed(starSettings.seed))))
+  let spin = $state(0)
+  let orbitalTime = $state(0)
+
+  $effect(() => {
+    if (!autoRotate && (!animateOrbits || cinematic)) return
+
+    let previousTime = performance.now()
+    let frame: number
+    function rotate(time: number): void {
+      const delta = Math.min((time - previousTime) / 1000, 0.1)
+      previousTime = time
+      if (autoRotate) spin += delta * 0.18
+      if (animateOrbits && !cinematic) {
+        orbitalTime += delta
+        followOrbitFocus()
+      }
+      invalidate()
+      frame = requestAnimationFrame(rotate)
+    }
+    frame = requestAnimationFrame(rotate)
+    return () => cancelAnimationFrame(frame)
   })
 
   const rockyBodies: RockyBody[] = $derived(
@@ -327,7 +359,8 @@
             position: orbitPosition(body),
             planeRotation: orbitPlaneRotation(body),
             scale: body.scale,
-            tilt: ((bodySeed % 40) - 20) / 60,
+            tilt: MathUtils.degToRad(seededAxialTilt(bodySeed)),
+            period: orbitalPeriod(body.orbitRadius, innermostRadius),
             settings: rockySettings(preset, bodySeed),
           },
         ]
@@ -363,13 +396,19 @@
   function flightBodies(): FlightBody[] {
     const rocky = rockyBodies.map((body) => ({
       id: body.id,
-      center: worldPosition(body.position, body.planeRotation),
+      center: worldPosition(
+        orbitalPosition(body.position, body.period, orbitalTime),
+        body.planeRotation
+      ),
       radius: 2 * body.scale,
     }))
 
     const giants = giantBodies.map((giant) => ({
       id: giant.id,
-      center: worldPosition(giant.position, giant.planeRotation),
+      center: worldPosition(
+        orbitalPosition(giant.position, giant.period, orbitalTime),
+        giant.planeRotation
+      ),
       // Rings reach ringOuterRadius x the planet radius, so frame past them.
       radius: 2 * giant.scale * Math.max(1, giant.ringSettings.ringOuterRadius),
     }))
@@ -379,6 +418,33 @@
 
   function sunFlightBody(): FlightBody {
     return { id: 'sun', center: new Vector3(), radius: 2 * starScale }
+  }
+
+  function followOrbitFocus(): void {
+    if (!focusedBody || !controlsRef) return
+    if (focusPivotMoved()) {
+      clearFocus()
+      return
+    }
+    if (focusedBody.id === 'sun') return
+
+    const current = flightBodies().find((body) => body.id === focusedBody?.id)
+    if (!current) {
+      clearFocus()
+      return
+    }
+
+    const movement = current.center.clone().sub(focusedBody.center)
+    focusedBody.center.copy(current.center)
+    $camera.position.add(movement)
+    controlsRef.target.add(movement)
+    if (focusTween) {
+      focusTween.fromPosition.add(movement)
+      focusTween.toPosition.add(movement)
+      focusTween.fromTarget.add(movement)
+      focusTween.toTarget.add(movement)
+    }
+    controlsRef.update()
   }
 
   function startCinematic(): void {
@@ -642,34 +708,48 @@
   {/each}
 {/if}
 
-<T.Group scale={starScale}>
-  <Star settings={sunSettings} />
+<T.Group scale={starScale} rotation={[0, 0, sunTilt]}>
+  <T.Group name="solar-system-star-spin" rotation={[0, spin * (0.07 / 0.18), 0]}>
+    <Star settings={sunSettings} />
+  </T.Group>
 </T.Group>
 
 {#each rockyBodies as body (body.id)}
   <T.Group rotation={body.planeRotation}>
-    <T.Group position={body.position} scale={body.scale} rotation={[0, 0, body.tilt]}>
-      <Planetoid settings={body.settings} />
+    <T.Group
+      position={orbitalPosition(body.position, body.period, orbitalTime)}
+      scale={body.scale}
+      rotation={[0, 0, body.tilt]}
+    >
+      <T.Group name={`${body.id}-spin`} rotation={[0, spin, 0]}>
+        <Planetoid settings={body.settings} />
+      </T.Group>
     </T.Group>
   </T.Group>
 {/each}
 
 {#each giantBodies as giant (giant.id)}
   <T.Group rotation={giant.planeRotation}>
-    <T.Group position={giant.position} scale={giant.scale}>
-      <GasGiant settings={giant.settings} viewMode="mesh" />
-      <PlanetaryRingShadow
-        settings={giant.ringSettings}
-        seed={giant.seed}
-        planetRadius={2}
-        lightPosition={[0, 0, 0]}
-      />
-      <PlanetaryRings
-        settings={giant.ringSettings}
-        seed={giant.seed}
-        planetRadius={2}
-        lightPosition={[0, 0, 0]}
-      />
+    <T.Group
+      position={orbitalPosition(giant.position, giant.period, orbitalTime)}
+      scale={giant.scale}
+      rotation={[0, 0, giant.tilt]}
+    >
+      <T.Group name={`${giant.id}-spin`} rotation={[0, spin, 0]}>
+        <GasGiant settings={giant.settings} viewMode="mesh" />
+        <PlanetaryRingShadow
+          settings={giant.ringSettings}
+          seed={giant.seed}
+          planetRadius={2}
+          lightPosition={[0, 0, 0]}
+        />
+        <PlanetaryRings
+          settings={giant.ringSettings}
+          seed={giant.seed}
+          planetRadius={2}
+          lightPosition={[0, 0, 0]}
+        />
+      </T.Group>
     </T.Group>
   </T.Group>
 {/each}

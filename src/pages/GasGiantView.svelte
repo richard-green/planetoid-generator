@@ -631,7 +631,6 @@
               ringPalette={gasGiant.ringPalette}
               ringInnerRadius={gasGiant.ringInnerRadius}
               ringOuterRadius={gasGiant.ringOuterRadius}
-              ringTilt={gasGiant.ringTilt}
               ringBandCount={gasGiant.ringBandCount}
               ringBandSharpness={gasGiant.ringBandSharpness}
               ringBandRegularity={gasGiant.ringBandRegularity}

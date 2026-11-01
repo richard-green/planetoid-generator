@@ -14,7 +14,6 @@ export type RingSettings = {
   ringPalette: RingPaletteName
   ringInnerRadius: number
   ringOuterRadius: number
-  ringTilt: number
   ringBandCount: number
   ringBandSharpness: number
   ringBandRegularity: number
@@ -38,7 +37,6 @@ export const DefaultRingValues: RingSettings = {
   ringPalette: 'graphite',
   ringInnerRadius: 1.6,
   ringOuterRadius: 1.95,
-  ringTilt: 0,
   ringBandCount: 6,
   ringBandSharpness: 0,
   ringBandRegularity: 0,
@@ -86,15 +84,6 @@ export const RingSchema: SettingsSchema<RingSettings, 'rings'> = {
     min: 1.15,
     max: 3.5,
     step: 0.05,
-  },
-  ringTilt: {
-    kind: 'number',
-    label: 'Equatorial offset (degrees)',
-    cliFlag: '--ring-tilt',
-    section: 'rings',
-    min: -45,
-    max: 45,
-    step: 1,
   },
   ringBandCount: {
     kind: 'number',

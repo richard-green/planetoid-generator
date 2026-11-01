@@ -1,4 +1,4 @@
-const MAX_PALETTE = 16
+const MAX_PALETTE = 8
 
 export const vertexShader = `
   varying vec2 vUv;

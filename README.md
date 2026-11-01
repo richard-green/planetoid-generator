@@ -20,6 +20,14 @@ https://rdgreen.dev/planetoids/
 - Multiple view modes for output workflows (including texture and normal views)
 - Presets and seed-based generation for repeatable results
 - Gas giant (with rings) and star generators alongside planetoids
+- Solar system bodies have repeatable seeded axial tilts between 0 and 30 degrees.
+  Auto-rotate spins the Sun and planets around their tilted axes without moving their orbits;
+  disabling it pauses rotation, and enabling it resumes from the same orientation.
+- **Animate orbits** independently moves planets around the Sun using Kepler-like periods:
+  the innermost orbit takes 30 seconds, and periods grow with distance to the power of 1.5.
+  Orbits run counter-clockwise when viewed from the north (+Y) pole.
+  Orbit spacing changes the visual scale, not the periods. Orbital motion pauses during
+  cinematic tours and resumes afterward; focusing a planet follows its moving orbit.
 - Scriptable batch generation using Playwright, with CLI commands exportable from the UI
 
 ## Requirements

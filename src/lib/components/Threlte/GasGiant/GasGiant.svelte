@@ -15,7 +15,7 @@
   import { createRandom } from '../../../utils/math'
   import { traceSpan } from '../../../utils/perfTrace'
   import { AtmospherePalettes } from '../Atmosphere/AtmospherePalettes'
-  import BodyAtmosphere from '../Atmosphere/BodyAtmosphere.svelte'
+  import BodyAtmosphere from '../Atmosphere/Atmosphere.svelte'
   import { GasGiantPalettes } from '../GasGiant/GasGiantPalettes'
   import type { GasGiantSettings, GasGiantViewMode } from '../GasGiant/GasGiantSettings'
   import {
@@ -274,7 +274,7 @@
 </script>
 
 {#if viewMode === 'mesh'}
-  <T.Mesh bind:ref={mesh} {geometry} rotation={[0, 0, 0]}>
+  <T.Mesh bind:ref={mesh} {geometry}>
     <T.MeshStandardMaterial bind:ref={material} {color} {roughness} {metalness} />
   </T.Mesh>
 

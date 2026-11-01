@@ -30,12 +30,11 @@
   }
 
   $effect(() => {
-    const tilt = (settings.ringTilt * Math.PI) / 180
     uniforms.uInnerRadius.value = settings.ringInnerRadius * planetRadius
     uniforms.uOuterRadius.value = settings.ringOuterRadius * planetRadius
     uniforms.uLightPosition.value = new Vector3(...lightPosition)
     uniforms.uMeshScale.value = meshScale
-    uniforms.uRingNormal.value = new Vector3(Math.sin(tilt), -Math.cos(tilt), 0).normalize()
+    uniforms.uRingNormal.value = new Vector3(Math.sin(0), -Math.cos(0), 0).normalize()
     uniforms.uSeed.value = seed
     uniforms.uBandCount.value = settings.ringBandCount
     uniforms.uBandSharpness.value = settings.ringBandSharpness

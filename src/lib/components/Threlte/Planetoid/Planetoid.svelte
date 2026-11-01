@@ -35,7 +35,7 @@
   import { IceCapPalettes } from './IceCapPalettes'
   import { configureSphericalSurfaceSampling } from './PlanetoidShaders'
   import { AtmospherePalettes } from '../Atmosphere/AtmospherePalettes'
-  import PlanetoidAtmosphere from '../Atmosphere/BodyAtmosphere.svelte'
+  import PlanetoidAtmosphere from '../Atmosphere/Atmosphere.svelte'
 
   type Props = {
     settings: PlanetoidSettings & { viewMode: PlanetoidViewMode }

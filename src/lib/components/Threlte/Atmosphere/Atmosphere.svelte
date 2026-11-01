@@ -1,6 +1,6 @@
 <script lang="ts">
   import { T, useThrelte } from '@threlte/core'
-  import { vertexShader, fragmentShader } from './BodyAtmosphereShaders'
+  import { vertexShader, fragmentShader } from './AtmosphereShaders'
   import {
     DirectionalLight,
     FrontSide,
@@ -28,7 +28,6 @@
   let { planetRadius, thickness, dropoff, intensity, terminatorWrap, palette }: Props = $props()
 
   const MAX_PALETTE_SIZE = 8
-  const RAY_STEPS = 8
 
   const { invalidate } = useThrelte()
   const geometry = new SphereGeometry(1, 128, 96)
@@ -110,10 +109,6 @@
   onDestroy(() => {
     geometry.dispose()
   })
-
-
-
-
 </script>
 
 <T.Mesh

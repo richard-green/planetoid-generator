@@ -13,8 +13,8 @@
     type GasGiantViewMode,
   } from './GasGiant/GasGiantSettings'
   import { DefaultSceneValues } from './SceneSettings'
-  import PlanetaryRingShadow from './Rings/PlanetaryRingShadow.svelte'
-  import PlanetaryRings from './Rings/PlanetaryRings.svelte'
+  import PlanetaryRingShadow from './Rings/RingShadow.svelte'
+  import PlanetaryRings from './Rings/Rings.svelte'
   import type { RingSettings } from './Rings/RingSettings'
   import { sunPosition } from './SceneSettings'
 
@@ -62,7 +62,6 @@
     ringPalette = DefaultValues.ringPalette,
     ringInnerRadius = DefaultValues.ringInnerRadius,
     ringOuterRadius = DefaultValues.ringOuterRadius,
-    ringTilt = DefaultValues.ringTilt,
     ringBandCount = DefaultValues.ringBandCount,
     ringBandSharpness = DefaultValues.ringBandSharpness,
     ringBandRegularity = DefaultValues.ringBandRegularity,
@@ -189,7 +188,6 @@
     ringPalette,
     ringInnerRadius,
     ringOuterRadius,
-    ringTilt,
     ringBandCount,
     ringBandSharpness,
     ringBandRegularity,
@@ -210,7 +208,6 @@
     ringPalette,
     ringInnerRadius,
     ringOuterRadius,
-    ringTilt,
     ringBandCount,
     ringBandSharpness,
     ringBandRegularity,
@@ -270,15 +267,15 @@
 <T.Group rotation={[0, 0, tiltRadians]}>
   <T.Group bind:ref={planetarySystem}>
     <GasGiant bind:this={gasGiantRef} settings={planetSettings} {viewMode} />
+    {#if viewMode === 'mesh'}
+      <PlanetaryRingShadow settings={ringSettings} {seed} planetRadius={2} {lightPosition} />
+      <PlanetaryRings
+        settings={ringSettings}
+        {seed}
+        planetRadius={2}
+        {lightPosition}
+        spin={ringSpin}
+      />
+    {/if}
   </T.Group>
-  {#if viewMode === 'mesh'}
-    <PlanetaryRingShadow settings={ringSettings} {seed} planetRadius={2} {lightPosition} />
-    <PlanetaryRings
-      settings={ringSettings}
-      {seed}
-      planetRadius={2}
-      {lightPosition}
-      spin={ringSpin}
-    />
-  {/if}
 </T.Group>

@@ -101,6 +101,28 @@ export const DefaultSystemBodies: SystemBody[] = [
 
 let nextBodyCounter = 0
 
+export function seededAxialTilt(seed: number): number {
+  return createRandom(seed)() * 30
+}
+
+export function orbitalPeriod(radius: number, innermostRadius: number): number {
+  return 30 * Math.max(1, radius / innermostRadius) ** 1.5
+}
+
+export function orbitalPosition(
+  initialPosition: [number, number, number],
+  period: number,
+  elapsed: number
+): [number, number, number] {
+  const angle = -((elapsed % period) / period) * Math.PI * 2
+  const [x, y, z] = initialPosition
+  return [
+    x * Math.cos(angle) - z * Math.sin(angle),
+    y,
+    x * Math.sin(angle) + z * Math.cos(angle),
+  ]
+}
+
 // Re-rolls orbit placement and size from the system seed. Orbits are rebuilt from scaled
 // gaps between neighbours so the bodies keep their order and never cross.
 export function applySeededOrbits(bodies: SystemBody[], systemSeed: number): SystemBody[] {
