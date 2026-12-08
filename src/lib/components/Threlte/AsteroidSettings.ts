@@ -1,0 +1,411 @@
+import {
+  assertValidSchema,
+  createNumericSanitizer,
+  numericKeysBySection,
+  numericLabels,
+  sanitizeWithSchema,
+  toCliArgs,
+  type NumericKeys,
+  type SettingsSchema,
+} from '../../types/settingsSchema'
+import { cameraViewCliArgs, type CameraView } from '../../utils/cameraView'
+import { DefaultSceneValues, SceneSchema, type SceneSettings } from './SceneSettings'
+
+export type AsteroidSettings = {
+  seed: number
+  previewQuality: number
+  exportSize: number
+  exportSupersampling: number
+  elongation: number
+  flatness: number
+  facetCount: number
+  edgeSoftness: number
+  lumpiness: number
+  ruggedness: number
+  layering: number
+  layerFrequency: number
+  meshDetail: number
+  craterDensity: number
+  craterSize: number
+  craterDepth: number
+  detailScale: number
+  surfaceResolution: number
+  bumpStrength: number
+  crackAmount: number
+  boulderAmount: number
+  microCraterAmount: number
+  tint: string
+  brightness: number
+  contrast: number
+  mottling: number
+  flecks: number
+  roughness: number
+  exposure: number
+}
+
+export type AsteroidConfiguration = AsteroidSettings & SceneSettings
+
+export const AsteroidSections = ['scene', 'shape', 'craters', 'surface', 'color'] as const
+export type AsteroidSection = (typeof AsteroidSections)[number]
+
+export type AsteroidRangeKey = NumericKeys<AsteroidConfiguration>
+
+export const DefaultAsteroidValues: AsteroidSettings = {
+  seed: 1,
+  previewQuality: 2,
+  exportSize: 1600,
+  exportSupersampling: 2,
+  elongation: 0.9,
+  flatness: 0.35,
+  facetCount: 14,
+  edgeSoftness: 0.12,
+  lumpiness: 0.4,
+  ruggedness: 0.8,
+  layering: 0.35,
+  layerFrequency: 3.5,
+  meshDetail: 72,
+  craterDensity: 0.5,
+  craterSize: 0.18,
+  craterDepth: 0.6,
+  detailScale: 1,
+  surfaceResolution: 1536,
+  bumpStrength: 1,
+  crackAmount: 0.5,
+  boulderAmount: 0.5,
+  microCraterAmount: 0.25,
+  tint: '#8c8a86',
+  brightness: 1.15,
+  contrast: 1,
+  mottling: 0.5,
+  flecks: 0.4,
+  roughness: 0.95,
+  exposure: 0.5,
+}
+
+export const DefaultAsteroidSceneValues: SceneSettings = {
+  ...DefaultSceneValues,
+  sunElevation: 25,
+  sunAscension: -50,
+}
+
+export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSection> = {
+  ...SceneSchema,
+  seed: {
+    kind: 'number',
+    label: 'Seed',
+    cliFlag: '--seed',
+    section: 'scene',
+    min: 1,
+    max: 999999,
+    step: 1,
+    integer: true,
+  },
+  previewQuality: {
+    kind: 'number',
+    label: 'Preview quality (pixel ratio)',
+    cliFlag: '--preview-quality',
+    section: 'scene',
+    min: 1,
+    max: 3,
+    step: 0.25,
+  },
+  exportSize: {
+    kind: 'number',
+    label: 'Export size (px)',
+    cliFlag: '--export-size',
+    section: 'scene',
+    min: 256,
+    max: 4096,
+    step: 64,
+    integer: true,
+  },
+  exportSupersampling: {
+    kind: 'number',
+    label: 'Export supersampling',
+    cliFlag: '--export-supersampling',
+    section: 'scene',
+    min: 1,
+    max: 4,
+    step: 1,
+    integer: true,
+  },
+  elongation: {
+    kind: 'number',
+    label: 'Elongation',
+    cliFlag: '--elongation',
+    section: 'shape',
+    min: 0,
+    max: 1.5,
+    step: 0.05,
+  },
+  flatness: {
+    kind: 'number',
+    label: 'Flatness',
+    cliFlag: '--flatness',
+    section: 'shape',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  facetCount: {
+    kind: 'number',
+    label: 'Fracture facets',
+    cliFlag: '--facet-count',
+    section: 'shape',
+    min: 0,
+    max: 30,
+    step: 1,
+    integer: true,
+  },
+  edgeSoftness: {
+    kind: 'number',
+    label: 'Edge softness',
+    cliFlag: '--edge-softness',
+    section: 'shape',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  lumpiness: {
+    kind: 'number',
+    label: 'Lumpiness',
+    cliFlag: '--lumpiness',
+    section: 'shape',
+    min: 0,
+    max: 1.5,
+    step: 0.05,
+  },
+  ruggedness: {
+    kind: 'number',
+    label: 'Ruggedness',
+    cliFlag: '--ruggedness',
+    section: 'shape',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  layering: {
+    kind: 'number',
+    label: 'Layering',
+    cliFlag: '--layering',
+    section: 'shape',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  layerFrequency: {
+    kind: 'number',
+    label: 'Layer frequency',
+    cliFlag: '--layer-frequency',
+    section: 'shape',
+    min: 1,
+    max: 20,
+    step: 0.5,
+  },
+  meshDetail: {
+    kind: 'number',
+    label: 'Mesh detail',
+    cliFlag: '--mesh-detail',
+    section: 'shape',
+    min: 8,
+    max: 140,
+    step: 1,
+    integer: true,
+  },
+  craterDensity: {
+    kind: 'number',
+    label: 'Crater density',
+    cliFlag: '--crater-density',
+    section: 'craters',
+    min: 0,
+    max: 3,
+    step: 0.05,
+  },
+  craterSize: {
+    kind: 'number',
+    label: 'Crater size',
+    cliFlag: '--crater-size',
+    section: 'craters',
+    min: 0.05,
+    max: 0.5,
+    step: 0.01,
+  },
+  craterDepth: {
+    kind: 'number',
+    label: 'Crater depth',
+    cliFlag: '--crater-depth',
+    section: 'craters',
+    min: 0,
+    max: 1.5,
+    step: 0.05,
+  },
+  detailScale: {
+    kind: 'number',
+    label: 'Detail scale',
+    cliFlag: '--detail-scale',
+    section: 'surface',
+    min: 0.3,
+    max: 3,
+    step: 0.05,
+  },
+  surfaceResolution: {
+    kind: 'number',
+    label: 'Surface resolution (px per cube face)',
+    cliFlag: '--surface-resolution',
+    section: 'surface',
+    min: 256,
+    max: 2048,
+    step: 256,
+    integer: true,
+  },
+  bumpStrength: {
+    kind: 'number',
+    label: 'Bump strength',
+    cliFlag: '--bump-strength',
+    section: 'surface',
+    min: 0,
+    max: 3,
+    step: 0.05,
+  },
+  crackAmount: {
+    kind: 'number',
+    label: 'Cracks',
+    cliFlag: '--crack-amount',
+    section: 'surface',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  boulderAmount: {
+    kind: 'number',
+    label: 'Boulders and pits',
+    cliFlag: '--boulder-amount',
+    section: 'surface',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  microCraterAmount: {
+    kind: 'number',
+    label: 'Small craters',
+    cliFlag: '--micro-crater-amount',
+    section: 'surface',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  roughness: {
+    kind: 'number',
+    label: 'Roughness',
+    cliFlag: '--roughness',
+    section: 'surface',
+    min: 0.3,
+    max: 1,
+    step: 0.01,
+  },
+  tint: {
+    kind: 'color',
+    label: 'Tint',
+    cliFlag: '--tint',
+    section: 'color',
+  },
+  brightness: {
+    kind: 'number',
+    label: 'Brightness',
+    cliFlag: '--brightness',
+    section: 'color',
+    min: 0.2,
+    max: 3,
+    step: 0.05,
+  },
+  contrast: {
+    kind: 'number',
+    label: 'Contrast',
+    cliFlag: '--contrast',
+    section: 'color',
+    min: 0.3,
+    max: 2.5,
+    step: 0.05,
+  },
+  mottling: {
+    kind: 'number',
+    label: 'Mottling',
+    cliFlag: '--mottling',
+    section: 'color',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  flecks: {
+    kind: 'number',
+    label: 'Bright flecks',
+    cliFlag: '--flecks',
+    section: 'color',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  exposure: {
+    kind: 'number',
+    label: 'Exposure',
+    cliFlag: '--exposure',
+    section: 'color',
+    min: 0.2,
+    max: 4,
+    step: 0.05,
+  },
+}
+
+const DefaultConfiguration: AsteroidConfiguration = {
+  ...DefaultAsteroidSceneValues,
+  ...DefaultAsteroidValues,
+}
+
+assertValidSchema(AsteroidSchema, DefaultConfiguration, 'Asteroid')
+
+export const sanitizeAsteroidNumber = createNumericSanitizer(AsteroidSchema, DefaultConfiguration)
+export const AsteroidRangeLabels = numericLabels(AsteroidSchema)
+export const AsteroidNumericControls = numericKeysBySection(AsteroidSchema, AsteroidSections)
+
+export function sanitizeAsteroidSettings(input: unknown): AsteroidSettings {
+  const {
+    axialTilt: _axialTilt,
+    sunElevation: _sunElevation,
+    sunAscension: _sunAscension,
+    ...settings
+  } = sanitizeWithSchema(AsteroidSchema, DefaultConfiguration, input)
+  return settings
+}
+
+export function sanitizeAsteroidSceneSettings(input: unknown): SceneSettings {
+  const { axialTilt, sunElevation, sunAscension } = sanitizeWithSchema(
+    AsteroidSchema,
+    DefaultConfiguration,
+    input
+  )
+  return { axialTilt, sunElevation, sunAscension }
+}
+
+export function buildAsteroidCliCommand(
+  settings: AsteroidSettings,
+  camera?: CameraView,
+  sceneSettings: SceneSettings = DefaultAsteroidSceneValues
+) {
+  const args = toCliArgs(
+    AsteroidSchema,
+    { ...sceneSettings, ...sanitizeAsteroidSettings(settings) },
+    ['seed']
+  )
+  if (camera) args.push(...cameraViewCliArgs(camera))
+  args.push(AsteroidSchema.seed.cliFlag, '1', '--step', '1', '--count', '1')
+
+  return `npm run auto-generate-asteroids -- ${args.join(' ')}`
+}
+
+export const AsteroidUiLabels = {
+  scene: 'Scene',
+  shape: 'Shape',
+  craters: 'Large craters',
+  surface: 'Surface detail',
+  color: 'Color and exposure',
+} as const

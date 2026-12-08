@@ -42,6 +42,41 @@ Do not add new ad-hoc lint/format/build tooling or invent bespoke commands —
 if a task isn't covered by an existing script, prefer extending
 [package.json](/package.json) scripts over one-off shell invocations.
 
+## Ticketing system
+
+Work is tracked as markdown files in the [tickets/](/tickets) folder. The
+folder a ticket lives in _is_ its status:
+
+| Folder                                       | Meaning                                  |
+| -------------------------------------------- | ---------------------------------------- |
+| [tickets/pending/](/tickets/pending)         | Accepted/queued, not started             |
+| [tickets/in-progress/](/tickets/in-progress) | Currently being worked on                |
+| [tickets/completed/](/tickets/completed)     | Done and verified                        |
+| [tickets/rejected/](/tickets/rejected)       | Won't do (duplicate, obsolete, declined) |
+
+### Creating a ticket
+
+1. Copy [tickets/TEMPLATE.md](/tickets/TEMPLATE.md) into `tickets/pending/`.
+2. Name it `NNN-short-kebab-case-title.md`, e.g.
+   `001-implement-asteroid-view.md`. `NNN` is a zero-padded, sequential ID.
+   Use the next number after the highest ID across **all** status folders;
+   IDs are never reused or changed, even when a ticket moves.
+3. Fill in the title, summary, and acceptance criteria.
+
+### Working a ticket
+
+- Move the file between status folders with `git mv` so history is preserved
+  (e.g. `git mv tickets/pending/001-x.md tickets/in-progress/001-x.md`).
+- Start: move to `in-progress/` before beginning work.
+- Finish: tick the acceptance criteria, add a short note under **Outcome**
+  (what changed, key files, anything deferred), then move to `completed/`.
+  Run the relevant npm scripts (see above) first.
+- Reject: add a reason under **Outcome**, then move to `rejected/`.
+- Keep the `Status` line in the ticket in sync with its folder.
+- Reference ticket IDs (e.g. `001`) in related commit messages.
+- Keep tickets small and focused; split large work into multiple tickets and
+  link them under **Related**.
+
 ## Other scripts
 
 - `npm run auto-generate-planetoids` / `npm run auto-generate-gas-giants` /
