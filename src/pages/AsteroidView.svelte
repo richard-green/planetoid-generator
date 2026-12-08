@@ -1,0 +1,376 @@
+<script lang="ts">
+  import Canvas from '../lib/components/Threlte/SceneCanvas.svelte'
+  import '../styles/common.css'
+  import CollapsibleControl from '../lib/components/Controls/CollapsibleControl.svelte'
+  import ColorPicker from '../lib/components/Controls/ColorPicker.svelte'
+  import ExportSplitButton from '../lib/components/Controls/ExportSplitButton.svelte'
+  import FullscreenControl from '../lib/components/Controls/FullscreenControl.svelte'
+  import SeedControl from '../lib/components/Controls/SeedControl.svelte'
+  import PageTitle from '../lib/components/Layout/PageTitle.svelte'
+  import AsteroidScene from '../lib/components/Threlte/AsteroidScene.svelte'
+  import {
+    AsteroidNumericControls as controls,
+    AsteroidRangeLabels,
+    AsteroidSchema as schema,
+    AsteroidUiLabels,
+    buildAsteroidCliCommand,
+    DefaultAsteroidSceneValues,
+    DefaultAsteroidValues,
+    sanitizeAsteroidSceneSettings,
+    sanitizeAsteroidSettings,
+    type AsteroidRangeKey,
+    type AsteroidSettings,
+  } from '../lib/components/Threlte/AsteroidSettings'
+  import { SceneSchema, type SceneSettings } from '../lib/components/Threlte/SceneSettings'
+  import RenderViewport from '../lib/components/Threlte/RenderViewport.svelte'
+  import WebGLFailure from '../lib/components/Threlte/WebGLFailure.svelte'
+  import { registerSettingsAutomation } from '../lib/automation'
+  import type { CameraView } from '../lib/utils/cameraView'
+  import { fileTimestamp as getTimestamp } from '../lib/utils/fileTimestamp'
+  import {
+    reportMissingSettingControls,
+    settingControlId as controlId,
+  } from '../lib/types/settingsSchema'
+
+  const { onOpenWelcome = () => {} }: { onOpenWelcome?: () => void } = $props()
+
+  const SETTINGS_STORAGE_KEY = 'asteroid-view-settings-v1'
+  const UI_STORAGE_KEY = 'asteroid-view-ui-v1'
+
+  type AsteroidSceneExports = {
+    setCameraView: (view: CameraView) => void
+    getCameraView: () => CameraView | undefined
+    downloadScenePng: (fileName?: string) => boolean
+  }
+
+  let asteroid = $state<AsteroidSettings>({ ...DefaultAsteroidValues })
+  let sceneSettings = $state<SceneSettings>({ ...DefaultAsteroidSceneValues })
+  let settingsHydrated = $state(false)
+  let canvasShell: HTMLDivElement | undefined = $state(undefined)
+  let asteroidScene: AsteroidSceneExports | undefined = $state(undefined)
+  let isSaving = $state(false)
+  let sceneOpen = $state(true)
+  let shapeOpen = $state(true)
+  let cratersOpen = $state(true)
+  let surfaceOpen = $state(true)
+  let colorOpen = $state(true)
+  let uiHydrated = $state(false)
+  let tumble = $state(false)
+  let tumbleSpeed = $state(12)
+  let tumbleWobble = $state(0.4)
+  let presetsMenuOpen = $state(false)
+  let presetsMenuElement: HTMLDetailsElement | undefined = $state(undefined)
+
+  function numberControlValue(control: AsteroidRangeKey): number {
+    if (control in SceneSchema) return sceneSettings[control as keyof SceneSettings]
+    return asteroid[control as keyof AsteroidSettings] as number
+  }
+
+  function updateNumberControl(control: AsteroidRangeKey, value: number) {
+    if (control in SceneSchema) {
+      sceneSettings = sanitizeAsteroidSceneSettings({ ...sceneSettings, [control]: value })
+      return
+    }
+    asteroid = sanitizeAsteroidSettings({ ...asteroid, [control]: value })
+  }
+
+  function resetToDefaults() {
+    presetsMenuOpen = false
+    asteroid = { ...DefaultAsteroidValues }
+    sceneSettings = { ...DefaultAsteroidSceneValues }
+  }
+
+  async function copyCliCommand() {
+    presetsMenuOpen = false
+    const command = buildAsteroidCliCommand(asteroid, asteroidScene?.getCameraView(), sceneSettings)
+    try {
+      await navigator.clipboard.writeText(command)
+      window.alert('CLI command copied to clipboard.')
+    } catch {
+      window.prompt('Copy this CLI command:', command)
+    }
+  }
+
+  function onWindowPointerDown(event: PointerEvent) {
+    const target = event.target
+    if (!(target instanceof Node)) return
+    if (presetsMenuOpen && presetsMenuElement && !presetsMenuElement.contains(target)) {
+      presetsMenuOpen = false
+    }
+  }
+
+  function saveScenePng() {
+    if (!asteroidScene || isSaving) return
+
+    isSaving = true
+    try {
+      asteroidScene.downloadScenePng(`generated-asteroid-${getTimestamp()}.png`)
+    } catch (error) {
+      console.error(error)
+    } finally {
+      isSaving = false
+    }
+  }
+
+  $effect(() => {
+    if (import.meta.env.DEV) reportMissingSettingControls(schema, 'Asteroid', document)
+  })
+
+  $effect(() =>
+    registerSettingsAutomation(
+      async (overrides) => {
+        const sceneOverrides = Object.fromEntries(
+          Object.keys(SceneSchema)
+            .filter((key) => key in overrides)
+            .map((key) => [key, overrides[key]])
+        )
+        if (Object.keys(sceneOverrides).length > 0) {
+          sceneSettings = sanitizeAsteroidSceneSettings({ ...sceneSettings, ...sceneOverrides })
+        }
+        asteroid = sanitizeAsteroidSettings({ ...$state.snapshot(asteroid), ...overrides })
+      },
+      (view) => asteroidScene?.setCameraView(view)
+    )
+  )
+
+  $effect(() => {
+    if (settingsHydrated) return
+
+    try {
+      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+      if (raw) {
+        const stored: unknown = JSON.parse(raw)
+        asteroid = sanitizeAsteroidSettings(stored)
+        sceneSettings = sanitizeAsteroidSceneSettings(stored)
+      }
+    } catch (error) {
+      console.warn('Failed to restore asteroid settings from localStorage', error)
+    } finally {
+      settingsHydrated = true
+    }
+  })
+
+  $effect(() => {
+    if (!settingsHydrated) return
+
+    try {
+      localStorage.setItem(
+        SETTINGS_STORAGE_KEY,
+        JSON.stringify({ ...$state.snapshot(asteroid), ...$state.snapshot(sceneSettings) })
+      )
+    } catch (error) {
+      console.warn('Failed to persist asteroid settings to localStorage', error)
+    }
+  })
+
+  $effect(() => {
+    if (uiHydrated) return
+
+    try {
+      const raw = localStorage.getItem(UI_STORAGE_KEY)
+      const ui = raw ? (JSON.parse(raw) as Record<string, unknown>) : {}
+      if (typeof ui.sceneOpen === 'boolean') sceneOpen = ui.sceneOpen
+      if (typeof ui.shapeOpen === 'boolean') shapeOpen = ui.shapeOpen
+      if (typeof ui.cratersOpen === 'boolean') cratersOpen = ui.cratersOpen
+      if (typeof ui.surfaceOpen === 'boolean') surfaceOpen = ui.surfaceOpen
+      if (typeof ui.colorOpen === 'boolean') colorOpen = ui.colorOpen
+      if (typeof ui.tumble === 'boolean') tumble = ui.tumble
+      if (typeof ui.tumbleSpeed === 'number' && Number.isFinite(ui.tumbleSpeed)) {
+        tumbleSpeed = Math.min(Math.max(ui.tumbleSpeed, 1), 90)
+      }
+      if (typeof ui.tumbleWobble === 'number' && Number.isFinite(ui.tumbleWobble)) {
+        tumbleWobble = Math.min(Math.max(ui.tumbleWobble, 0), 1)
+      }
+    } catch (error) {
+      console.warn('Failed to restore asteroid UI state from localStorage', error)
+    } finally {
+      uiHydrated = true
+    }
+  })
+
+  $effect(() => {
+    if (!uiHydrated) return
+
+    try {
+      localStorage.setItem(
+        UI_STORAGE_KEY,
+        JSON.stringify({
+          sceneOpen,
+          shapeOpen,
+          cratersOpen,
+          surfaceOpen,
+          colorOpen,
+          tumble,
+          tumbleSpeed,
+          tumbleWobble,
+        })
+      )
+    } catch (error) {
+      console.warn('Failed to persist asteroid UI state to localStorage', error)
+    }
+  })
+</script>
+
+<svelte:window onpointerdown={onWindowPointerDown} />
+
+<div class="page">
+  <PageTitle title="Asteroid Generator" activeHref="#/asteroids" {onOpenWelcome} />
+
+  <section class="threlte-view">
+    <div class="canvas-shell" bind:this={canvasShell}>
+      <RenderViewport title="asteroid">
+        <svelte:boundary>
+          <Canvas>
+            <AsteroidScene
+              bind:this={asteroidScene}
+              settings={asteroid}
+              {sceneSettings}
+              {tumble}
+              {tumbleSpeed}
+              {tumbleWobble}
+            />
+          </Canvas>
+          {#snippet failed(error)}
+            <WebGLFailure {error} />
+          {/snippet}
+        </svelte:boundary>
+      </RenderViewport>
+      <FullscreenControl target={canvasShell} />
+    </div>
+
+    <div class="controls">
+      <fieldset>
+        <legend>{AsteroidUiLabels.scene}</legend>
+        <div class="save-actions" aria-label="Save and export actions">
+          <ExportSplitButton
+            primaryAction={saveScenePng}
+            primaryAriaLabel="Export scene PNG"
+            disabled={isSaving}
+          />
+          <details class="preset-menu" bind:this={presetsMenuElement} bind:open={presetsMenuOpen}>
+            <summary class="action preset-menu-trigger" aria-label="Preset actions">
+              PRESETS
+            </summary>
+            <div class="preset-menu-dropdown" role="menu" aria-label="Preset actions menu">
+              <button
+                type="button"
+                class="preset-menu-item"
+                role="menuitem"
+                onclick={resetToDefaults}
+              >
+                Reset scene to defaults
+              </button>
+              <button
+                type="button"
+                class="preset-menu-item"
+                role="menuitem"
+                onclick={copyCliCommand}
+              >
+                Copy current as CLI command
+              </button>
+            </div>
+          </details>
+        </div>
+        <label class="toggle-row">
+          <span>Tumble (preview only)</span>
+          <input id="tumble" type="checkbox" bind:checked={tumble} />
+        </label>
+        <div class="control-grid">
+          <label class="compact-number-row">
+            <span>Tumble speed (degrees/s)</span>
+            <input
+              id="tumble-speed"
+              type="number"
+              min="1"
+              max="90"
+              step="1"
+              bind:value={tumbleSpeed}
+              disabled={!tumble}
+            />
+          </label>
+          <label class="compact-number-row">
+            <span>Tumble wobble</span>
+            <input
+              id="tumble-wobble"
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              bind:value={tumbleWobble}
+              disabled={!tumble}
+            />
+          </label>
+        </div>
+        <div class="control-grid">
+          {#each controls.scene.filter((control) => control !== 'seed') as control (control)}
+            {@render numberInput(control)}
+          {/each}
+        </div>
+        <SeedControl
+          id={controlId('seed')}
+          label={schema.seed.label}
+          min={schema.seed.min}
+          max={schema.seed.max}
+          step={schema.seed.step}
+          bind:value={asteroid.seed}
+        />
+      </fieldset>
+
+      <fieldset>
+        <legend>{AsteroidUiLabels.shape}</legend>
+        <CollapsibleControl title={AsteroidUiLabels.shape} bind:open={shapeOpen}>
+          <div class="control-grid">
+            {#each controls.shape as control (control)}
+              {@render numberInput(control)}
+            {/each}
+          </div>
+        </CollapsibleControl>
+        <CollapsibleControl title={AsteroidUiLabels.craters} bind:open={cratersOpen}>
+          <div class="control-grid">
+            {#each controls.craters as control (control)}
+              {@render numberInput(control)}
+            {/each}
+          </div>
+        </CollapsibleControl>
+      </fieldset>
+
+      <fieldset>
+        <legend>Texture</legend>
+        <CollapsibleControl title={AsteroidUiLabels.surface} bind:open={surfaceOpen}>
+          <div class="control-grid">
+            {#each controls.surface as control (control)}
+              {@render numberInput(control)}
+            {/each}
+          </div>
+        </CollapsibleControl>
+        <CollapsibleControl title={AsteroidUiLabels.color} bind:open={colorOpen}>
+          <ColorPicker
+            id={controlId('tint')}
+            label={schema.tint.label}
+            bind:value={asteroid.tint}
+          />
+          <div class="control-grid">
+            {#each controls.color as control (control)}
+              {@render numberInput(control)}
+            {/each}
+          </div>
+        </CollapsibleControl>
+      </fieldset>
+    </div>
+  </section>
+</div>
+
+{#snippet numberInput(control: AsteroidRangeKey)}
+  <label class="compact-number-row">
+    <span>{AsteroidRangeLabels[control]}</span>
+    <input
+      id={controlId(control)}
+      type="number"
+      min={schema[control].min}
+      max={schema[control].max}
+      step={schema[control].step}
+      value={numberControlValue(control)}
+      oninput={(event) => updateNumberControl(control, event.currentTarget.valueAsNumber)}
+    />
+  </label>
+{/snippet}

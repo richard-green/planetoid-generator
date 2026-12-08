@@ -1,5 +1,6 @@
 <script lang="ts">
   import SvelteMarkdown from '@humanspeak/svelte-markdown'
+  import AsteroidView from './pages/AsteroidView.svelte'
   import GasGiantView from './pages/GasGiantView.svelte'
   import PlanetoidView from './pages/PlanetoidView.svelte'
   import SolarSystemView from './pages/SolarSystemView.svelte'
@@ -16,6 +17,7 @@
 
   const routes: Route[] = [
     { name: 'Planetoids', path: '/planetoids', component: PlanetoidView },
+    { name: 'Asteroids', path: '/asteroids', component: AsteroidView },
     { name: 'Gas And Ice Giants', path: '/giants', component: GasGiantView },
     { name: 'Stars', path: '/stars', component: StarsView },
     { name: 'Solar System', path: '/system', component: SolarSystemView },

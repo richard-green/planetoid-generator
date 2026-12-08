@@ -6,6 +6,7 @@ rendered output. Every setting shown in the UI is available as a CLI flag.
 | Script                             | Page           | Default output dir           |
 | ---------------------------------- | -------------- | ---------------------------- |
 | `npm run auto-generate-planetoids` | `#/planetoids` | `public/generated/planetoid` |
+| `npm run auto-generate-asteroids`  | `#/asteroids`  | `public/generated/asteroid`  |
 | `npm run auto-generate-gas-giants` | `#/giants`     | `public/generated/giants`    |
 | `npm run auto-generate-stars`      | `#/stars`      | `public/generated/stars`     |
 

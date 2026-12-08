@@ -10,6 +10,7 @@
 
   const navigationLinks = [
     { href: '#/planetoids', label: 'Planetoids' },
+    { href: '#/asteroids', label: 'Asteroids' },
     { href: '#/giants', label: 'Gas and Ice Giants' },
     { href: '#/stars', label: 'Stars' },
     { href: '#/system', label: 'Solar System' },
