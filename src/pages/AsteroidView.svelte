@@ -8,6 +8,7 @@
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
   import PageTitle from '../lib/components/Layout/PageTitle.svelte'
   import AsteroidScene from '../lib/components/Threlte/AsteroidScene.svelte'
+  import { asteroidStats } from '../lib/components/Threlte/AsteroidStats.svelte'
   import {
     AsteroidNumericControls as controls,
     AsteroidRangeLabels,
@@ -40,7 +41,7 @@
   type AsteroidSceneExports = {
     setCameraView: (view: CameraView) => void
     getCameraView: () => CameraView | undefined
-    downloadScenePng: (fileName?: string) => boolean
+    downloadScenePng: (fileName?: string) => Promise<boolean>
   }
 
   let asteroid = $state<AsteroidSettings>({ ...DefaultAsteroidValues })
@@ -58,6 +59,81 @@
   let tumble = $state(false)
   let tumbleSpeed = $state(12)
   let tumbleWobble = $state(0.4)
+  let showStats = $state(false)
+
+  const formatMs = (value: number | null) => (value === null ? 'n/a' : `${value.toFixed(1)} ms`)
+  const formatCount = (value: number) => Math.round(value).toLocaleString()
+
+  const statRows = $derived<[string, string][]>([
+    ['FPS (rendered)', asteroidStats.fps.toFixed(1)],
+    [
+      'Frame time avg / worst',
+      `${asteroidStats.frameMsAverage.toFixed(1)} / ${asteroidStats.frameMsWorst.toFixed(1)} ms`,
+    ],
+    ['CPU render submit', formatMs(asteroidStats.cpuRenderMs)],
+    [
+      'Slowest CPU render / hitches (>33 ms)',
+      `${formatMs(asteroidStats.cpuRenderMsMax)} / ${asteroidStats.hitchFrames}`,
+    ],
+    [
+      'GPU time avg / worst',
+      asteroidStats.gpuTimerSupported
+        ? `${formatMs(asteroidStats.gpuMs)} / ${formatMs(asteroidStats.gpuMsWorst)}`
+        : 'unsupported by browser',
+    ],
+    ['Mesh triangles', formatCount(asteroidStats.meshTriangles)],
+    ['Mesh vertices', formatCount(asteroidStats.meshVertices)],
+    ['Triangles per frame (incl. shadow)', formatCount(asteroidStats.frameTriangles)],
+    ['Draw calls per frame', formatCount(asteroidStats.drawCalls)],
+    ['Geometry build (CPU)', formatMs(asteroidStats.geometryBuildMs)],
+    ['Geometry memory', `${asteroidStats.geometryMegabytes.toFixed(1)} MB`],
+    [
+      'Surface bake (cube face / time / memory)',
+      `${asteroidStats.bakeSize} px / ${formatMs(asteroidStats.bakeMs)} / ${asteroidStats.bakeMegabytes.toFixed(0)} MB`,
+    ],
+    [
+      'Canvas backing',
+      `${asteroidStats.canvasWidth} x ${asteroidStats.canvasHeight} (${(
+        (asteroidStats.canvasWidth * asteroidStats.canvasHeight) /
+        1e6
+      ).toFixed(2)} MP)`,
+    ],
+    ['Pixel ratio', asteroidStats.pixelRatio.toFixed(2)],
+    ['Shaded pixels (upper bound)', `${(asteroidStats.shadedPixelsMax / 1e6).toFixed(2)} MP`],
+    [
+      'Shadow map',
+      `${asteroidStats.shadowMapSize} x ${asteroidStats.shadowMapSize} (${(
+        (asteroidStats.shadowMapSize ** 2 * 4) /
+        (1024 * 1024)
+      ).toFixed(0)} MB)`,
+    ],
+    [
+      'Textures / geometries / programs',
+      `${asteroidStats.textures} / ${asteroidStats.geometries} / ${asteroidStats.programs}`,
+    ],
+    ['GPU', asteroidStats.gpuName || 'unknown'],
+  ])
+
+  async function copyStats() {
+    const report = JSON.stringify(
+      {
+        stats: $state.snapshot(asteroidStats),
+        settings: $state.snapshot(asteroid),
+        scene: $state.snapshot(sceneSettings),
+        tumble,
+        devicePixelRatio: window.devicePixelRatio,
+        screen: `${screen.width}x${screen.height}`,
+        userAgent: navigator.userAgent,
+      },
+      null,
+      2
+    )
+    try {
+      await navigator.clipboard.writeText(report)
+    } catch {
+      window.prompt('Copy these stats:', report)
+    }
+  }
   let presetsMenuOpen = $state(false)
   let presetsMenuElement: HTMLDetailsElement | undefined = $state(undefined)
 
@@ -99,12 +175,12 @@
     }
   }
 
-  function saveScenePng() {
+  async function saveScenePng() {
     if (!asteroidScene || isSaving) return
 
     isSaving = true
     try {
-      asteroidScene.downloadScenePng(`generated-asteroid-${getTimestamp()}.png`)
+      await asteroidScene.downloadScenePng(`generated-asteroid-${getTimestamp()}.png`)
     } catch (error) {
       console.error(error)
     } finally {
@@ -175,6 +251,7 @@
       if (typeof ui.surfaceOpen === 'boolean') surfaceOpen = ui.surfaceOpen
       if (typeof ui.colorOpen === 'boolean') colorOpen = ui.colorOpen
       if (typeof ui.tumble === 'boolean') tumble = ui.tumble
+      if (typeof ui.showStats === 'boolean') showStats = ui.showStats
       if (typeof ui.tumbleSpeed === 'number' && Number.isFinite(ui.tumbleSpeed)) {
         tumbleSpeed = Math.min(Math.max(ui.tumbleSpeed, 1), 90)
       }
@@ -203,6 +280,7 @@
           tumble,
           tumbleSpeed,
           tumbleWobble,
+          showStats,
         })
       )
     } catch (error) {
@@ -236,6 +314,17 @@
         </svelte:boundary>
       </RenderViewport>
       <FullscreenControl target={canvasShell} />
+      {#if showStats}
+        <div class="stats-overlay" role="status" aria-label="Performance statistics">
+          <dl>
+            {#each statRows as [label, value] (label)}
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            {/each}
+          </dl>
+          <button type="button" onclick={copyStats}>Copy stats as JSON</button>
+        </div>
+      {/if}
     </div>
 
     <div class="controls">
@@ -272,7 +361,11 @@
           </details>
         </div>
         <label class="toggle-row">
-          <span>Tumble (preview only)</span>
+          <span>Show performance stats</span>
+          <input id="show-stats" type="checkbox" bind:checked={showStats} />
+        </label>
+        <label class="toggle-row">
+          <span>Tumble</span>
           <input id="tumble" type="checkbox" bind:checked={tumble} />
         </label>
         <div class="control-grid">
@@ -374,3 +467,49 @@
     />
   </label>
 {/snippet}
+
+<style>
+  .stats-overlay {
+    position: absolute;
+    left: 0.6rem;
+    bottom: 0.6rem;
+    z-index: 3;
+    max-width: calc(100% - 1.2rem);
+    padding: 0.5rem 0.65rem;
+    border: 1px solid rgba(142, 180, 221, 0.4);
+    border-radius: 8px;
+    background: rgba(2, 8, 20, 0.82);
+    color: #dbe9f7;
+    font:
+      0.68rem/1.35 ui-monospace,
+      Consolas,
+      monospace;
+  }
+
+  .stats-overlay dl {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 0.9rem;
+    margin: 0 0 0.4rem;
+  }
+
+  .stats-overlay dt {
+    color: #8eb4dd;
+  }
+
+  .stats-overlay dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stats-overlay button {
+    border: 1px solid rgba(176, 208, 239, 0.45);
+    border-radius: 6px;
+    padding: 0.2rem 0.5rem;
+    background: rgba(10, 18, 34, 0.95);
+    color: #f0f6ff;
+    font: inherit;
+    cursor: pointer;
+  }
+</style>

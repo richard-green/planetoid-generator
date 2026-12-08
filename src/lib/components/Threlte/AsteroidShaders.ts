@@ -1,63 +1,79 @@
-import { Color, Vector3, type IUniform, type MeshStandardMaterial } from 'three'
+import {
+  Color,
+  DoubleSide,
+  ShaderMaterial,
+  Vector3,
+  type IUniform,
+  type MeshStandardMaterial,
+  type Texture,
+} from 'three'
 
-export type AsteroidUniforms = {
+/** Inputs of the bake pass: everything that changes the baked surface and needs a re-bake. */
+export type AsteroidBakeUniforms = {
   uNoiseOffset: IUniform<Vector3>
   uLayerAxis: IUniform<Vector3>
   uDetailScale: IUniform<number>
-  uBump: IUniform<number>
   uCrack: IUniform<number>
   uBoulder: IUniform<number>
   uMicroCrater: IUniform<number>
   uLayering: IUniform<number>
   uLayerFrequency: IUniform<number>
-  uTint: IUniform<Color>
-  uBrightness: IUniform<number>
-  uContrast: IUniform<number>
   uMottling: IUniform<number>
   uFlecks: IUniform<number>
-  uExposure: IUniform<number>
   uOne: IUniform<number>
 }
 
-export function createAsteroidUniforms(): AsteroidUniforms {
+/** Inputs of the per-frame shader: cheap adjustments applied on top of the baked cube map. */
+export type AsteroidRuntimeUniforms = {
+  uBaked: IUniform<Texture | null>
+  uStarCentre: IUniform<Vector3>
+  uBump: IUniform<number>
+  uTint: IUniform<Color>
+  uBrightness: IUniform<number>
+  uContrast: IUniform<number>
+  uExposure: IUniform<number>
+}
+
+export function createBakeUniforms(): AsteroidBakeUniforms {
   return {
     uNoiseOffset: { value: new Vector3() },
     uLayerAxis: { value: new Vector3(0, 1, 0) },
     uDetailScale: { value: 1 },
-    uBump: { value: 1 },
     uCrack: { value: 0.5 },
     uBoulder: { value: 0.5 },
     uMicroCrater: { value: 0.5 },
     uLayering: { value: 0.5 },
     uLayerFrequency: { value: 6 },
-    uTint: { value: new Color('#8c8a86') },
-    uBrightness: { value: 1 },
-    uContrast: { value: 1 },
     uMottling: { value: 0.5 },
     uFlecks: { value: 0.4 },
-    uExposure: { value: 1 },
     uOne: { value: 1 },
   }
 }
 
-const noiseGlsl = /* glsl */ `
+export function createRuntimeUniforms(): AsteroidRuntimeUniforms {
+  return {
+    uBaked: { value: null },
+    uStarCentre: { value: new Vector3() },
+    uBump: { value: 1 },
+    uTint: { value: new Color('#8c8a86') },
+    uBrightness: { value: 1 },
+    uContrast: { value: 1 },
+    uExposure: { value: 1 },
+  }
+}
+
+const surfaceFieldGlsl = /* glsl */ `
   uniform vec3 uNoiseOffset;
   uniform vec3 uLayerAxis;
   uniform float uDetailScale;
-  uniform float uBump;
   uniform float uCrack;
   uniform float uBoulder;
   uniform float uMicroCrater;
   uniform float uLayering;
   uniform float uLayerFrequency;
-  uniform vec3 uTint;
-  uniform float uBrightness;
-  uniform float uContrast;
   uniform float uMottling;
   uniform float uFlecks;
-  uniform float uExposure;
   uniform int uOne;
-  uniform mat3 normalMatrix;
   varying vec3 vAstPos;
   varying vec3 vAstNormal;
 
@@ -213,55 +229,101 @@ const noiseGlsl = /* glsl */ `
   }
 `
 
-const albedoGlsl = /* glsl */ `
-  float astPixel = length(fwidth(vAstPos));
-  vec3 astN0 = normalize(vAstNormal);
-  vec3 astT1 = normalize(cross(astN0, abs(astN0.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-  vec3 astT2 = cross(astN0, astT1);
-  float astStep = max(astPixel * 0.9, 0.0015);
+const bakeVertexShader = /* glsl */ `
+  varying vec3 vAstPos;
+  varying vec3 vAstNormal;
 
-  // Height is tapped at the pixel and one step along each tangent. The loop bound goes through
-  // a uniform so ANGLE keeps one copy of the (large) surface function instead of three.
-  AstSurface astS;
-  float astHx = 0.0;
-  float astHy = 0.0;
-  for (int tap = 0; tap < 3 * uOne; tap++) {
-    vec3 tapOffset = tap == 1 ? astT1 : (tap == 2 ? astT2 : vec3(0.0));
-    AstSurface astTap = astSurface(vAstPos + tapOffset * astStep, astPixel);
-    if (tap == 0) astS = astTap;
-    else if (tap == 1) astHx = astTap.height;
-    else astHy = astTap.height;
+  void main() {
+    vAstPos = position;
+    vAstNormal = normal;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
+`
 
-  vec3 astP = vAstPos * uDetailScale * 1.6 + uNoiseOffset;
-  float astPn = astPixel * uDetailScale * 1.6;
-  float astMottle = astFbm(astP * 0.6 + 40.0, astPn * 0.6) * 0.6 + astNoise(astP * 0.2 + 9.0) * 0.4;
-  float astCavity = clamp(astS.height * 5.0, -0.5, 0.3);
-  float astAlbedo = 0.2 * (1.0 + astCavity * 1.3);
-  astAlbedo *= 1.0 + uMottling * 0.55 * astMottle;
-  astAlbedo *= 1.0 + 0.35 * astS.patchMask;
-  astAlbedo *= 1.0 - 0.6 * astS.crack;
-  astAlbedo *= 1.0 + 0.5 * astS.rim;
-  float astFleck = smoothstep(0.76, 0.86, astNoise(astP * 31.0 + 3.0)) * (1.0 - smoothstep(0.1, 0.25, astPn * 31.0));
-  astAlbedo += uFlecks * 0.45 * astFleck;
-  astAlbedo = 0.2 * pow(max(astAlbedo / 0.2, 0.0001), uContrast);
+// Runs once per cube-map texel while baking. RGB = tangential height gradient in object space
+// (unscaled; the runtime applies the bump strength), A = albedo before contrast and tint.
+const bakeFragmentShader = /* glsl */ `
+  ${surfaceFieldGlsl}
 
+  void main() {
+    // Footprint of one texel on the surface, so octaves finer than a texel fade out.
+    float astPixel = length(fwidth(vAstPos));
+    vec3 astN0 = normalize(vAstNormal);
+    vec3 astT1 = normalize(cross(astN0, abs(astN0.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 astT2 = cross(astN0, astT1);
+    float astStep = max(astPixel * 0.9, 0.0015);
+
+    // Height is tapped at the texel and one step along each tangent. The loop bound goes through
+    // a uniform so ANGLE keeps one copy of the (large) surface function instead of three.
+    AstSurface astS;
+    float astHx = 0.0;
+    float astHy = 0.0;
+    for (int tap = 0; tap < 3 * uOne; tap++) {
+      vec3 tapOffset = tap == 1 ? astT1 : (tap == 2 ? astT2 : vec3(0.0));
+      AstSurface astTap = astSurface(vAstPos + tapOffset * astStep, astPixel);
+      if (tap == 0) astS = astTap;
+      else if (tap == 1) astHx = astTap.height;
+      else astHy = astTap.height;
+    }
+
+    vec2 astSlope = vec2(astHx - astS.height, astHy - astS.height) / (astStep * uDetailScale * 1.6);
+    vec3 astGradient = astSlope.x * astT1 + astSlope.y * astT2;
+
+    vec3 astP = vAstPos * uDetailScale * 1.6 + uNoiseOffset;
+    float astPn = astPixel * uDetailScale * 1.6;
+    float astMottle = astFbm(astP * 0.6 + 40.0, astPn * 0.6) * 0.6 + astNoise(astP * 0.2 + 9.0) * 0.4;
+    float astCavity = clamp(astS.height * 5.0, -0.5, 0.3);
+    float astAlbedo = 0.2 * (1.0 + astCavity * 1.3);
+    astAlbedo *= 1.0 + uMottling * 0.55 * astMottle;
+    astAlbedo *= 1.0 + 0.35 * astS.patchMask;
+    astAlbedo *= 1.0 - 0.6 * astS.crack;
+    astAlbedo *= 1.0 + 0.5 * astS.rim;
+    float astFleck = smoothstep(0.76, 0.86, astNoise(astP * 31.0 + 3.0)) * (1.0 - smoothstep(0.1, 0.25, astPn * 31.0));
+    astAlbedo += uFlecks * 0.45 * astFleck;
+
+    gl_FragColor = vec4(astGradient, astAlbedo);
+  }
+`
+
+export function createBakeMaterial(uniforms: AsteroidBakeUniforms) {
+  return new ShaderMaterial({
+    uniforms: uniforms as unknown as Record<string, IUniform>,
+    vertexShader: bakeVertexShader,
+    fragmentShader: bakeFragmentShader,
+    side: DoubleSide,
+    toneMapped: false,
+  })
+}
+
+const runtimeUniformsGlsl = /* glsl */ `
+  uniform samplerCube uBaked;
+  uniform vec3 uStarCentre;
+  uniform float uBump;
+  uniform vec3 uTint;
+  uniform float uBrightness;
+  uniform float uContrast;
+  uniform float uExposure;
+  uniform mat3 normalMatrix;
+  varying vec3 vAstPos;
+  varying vec3 vAstNormal;
+`
+
+// The baked cube map is indexed by direction from the body's star centre; every ray from that
+// point crosses the surface once, so the direction identifies the surface point.
+const runtimeAlbedoGlsl = /* glsl */ `
+  vec4 astBaked = texture(uBaked, normalize(vAstPos - uStarCentre));
+  float astAlbedo = 0.2 * pow(max(astBaked.a / 0.2, 0.0001), uContrast);
   vec3 astTint = uTint / max(dot(uTint, vec3(0.333)), 0.0001);
   diffuseColor.rgb = astTint * astAlbedo * uBrightness * 1.4;
 `
 
-const bumpGlsl = /* glsl */ `
-  {
-    // Per-pixel finite-difference gradient: smooth at any resolution, unlike dFdx/dFdy bumps.
-    vec2 astGrad = vec2(astHx - astS.height, astHy - astS.height) / (astStep * uDetailScale * 1.6) * uBump;
-    vec3 astPerturbed = normalize(astN0 - astGrad.x * astT1 - astGrad.y * astT2);
-    normal = normalize(normalMatrix * astPerturbed);
-  }
+const runtimeBumpGlsl = /* glsl */ `
+  normal = normalize(normalMatrix * normalize(normalize(vAstNormal) - astBaked.rgb * uBump));
 `
 
 export function configureAsteroidShader(
   shader: Parameters<MeshStandardMaterial['onBeforeCompile']>[0],
-  uniforms: AsteroidUniforms
+  uniforms: AsteroidRuntimeUniforms
 ) {
   Object.assign(shader.uniforms, uniforms)
 
@@ -276,9 +338,12 @@ export function configureAsteroidShader(
     )
 
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\n${noiseGlsl}`)
-    .replace('#include <map_fragment>', albedoGlsl)
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${bumpGlsl}`)
+    .replace('#include <common>', `#include <common>\n${runtimeUniformsGlsl}`)
+    .replace('#include <map_fragment>', runtimeAlbedoGlsl)
+    .replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>\n${runtimeBumpGlsl}`
+    )
     .replace(
       '#include <tonemapping_fragment>',
       'gl_FragColor.rgb = vec3(1.0) - exp(-gl_FragColor.rgb * uExposure);'

@@ -29,6 +29,7 @@ export type AsteroidSettings = {
   craterSize: number
   craterDepth: number
   detailScale: number
+  surfaceResolution: number
   bumpStrength: number
   crackAmount: number
   boulderAmount: number
@@ -67,6 +68,7 @@ export const DefaultAsteroidValues: AsteroidSettings = {
   craterSize: 0.18,
   craterDepth: 0.6,
   detailScale: 1,
+  surfaceResolution: 1536,
   bumpStrength: 1,
   crackAmount: 0.5,
   boulderAmount: 0.5,
@@ -245,6 +247,16 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
     min: 0.3,
     max: 3,
     step: 0.05,
+  },
+  surfaceResolution: {
+    kind: 'number',
+    label: 'Surface resolution (px per cube face)',
+    cliFlag: '--surface-resolution',
+    section: 'surface',
+    min: 256,
+    max: 2048,
+    step: 256,
+    integer: true,
   },
   bumpStrength: {
     kind: 'number',

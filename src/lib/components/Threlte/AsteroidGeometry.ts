@@ -22,10 +22,17 @@ export type AsteroidGeometryResult = {
   geometry: BufferGeometry
   /** Distance from the (centred) origin to the farthest vertex. */
   boundingRadius: number
+  /**
+   * The point every surface ray starts from: the displacement is radial about it, so each direction
+   * from here crosses the surface exactly once. Baked cube maps are indexed by that direction.
+   */
+  starCentre: Vector3
   /** Bedding-plane normal in object space, shared with the surface shader. */
   layerAxis: Vector3
   /** Per-seed offset added to shader noise coordinates. */
   noiseOffset: Vector3
+  /** Wall-clock time spent building the mesh on the CPU. */
+  buildMs: number
 }
 
 /** Longest semi-axis of the base ellipsoid; keeps every seed inside the camera limits. */
@@ -151,6 +158,7 @@ type Crater = { direction: Vector3; radius: number; depth: number; cosLimit: num
  * ridged rubble, bedding terraces and craters. Radial displacement keeps the shape star-convex.
  */
 export function createAsteroidGeometry(options: AsteroidGeometryOptions): AsteroidGeometryResult {
+  const startedAt = performance.now()
   const random = createRandom(Math.round(options.seed) * 7919 + 101)
   const noise = createNoise3(random)
   const noiseOffset = new Vector3(random() * 90 + 5, random() * 90 + 5, random() * 90 + 5)
@@ -272,5 +280,12 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
   geometry.scale(normalise, normalise, normalise)
   geometry.computeBoundingSphere()
 
-  return { geometry, boundingRadius: TARGET_RADIUS, layerAxis, noiseOffset }
+  return {
+    geometry,
+    boundingRadius: TARGET_RADIUS,
+    starCentre: centre.clone().multiplyScalar(-normalise),
+    layerAxis,
+    noiseOffset,
+    buildMs: performance.now() - startedAt,
+  }
 }
