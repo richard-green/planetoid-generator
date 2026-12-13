@@ -7,9 +7,9 @@ import {
   toCliArgs,
   type NumericKeys,
   type SettingsSchema,
-} from '../../types/settingsSchema'
-import { cameraViewCliArgs, type CameraView } from '../../utils/cameraView'
-import { DefaultSceneValues, SceneSchema, type SceneSettings } from './SceneSettings'
+} from '../../../types/settingsSchema'
+import { cameraViewCliArgs, type CameraView } from '../../../utils/cameraView'
+import { DefaultSceneValues, SceneSchema, type SceneSettings } from '../SceneSettings'
 
 export type AsteroidSettings = {
   seed: number

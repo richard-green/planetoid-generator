@@ -8,7 +8,7 @@
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
   import PageTitle from '../lib/components/Layout/PageTitle.svelte'
   import AsteroidScene from '../lib/components/Threlte/AsteroidScene.svelte'
-  import { asteroidStats } from '../lib/components/Threlte/AsteroidStats.svelte'
+  import { asteroidStats } from '../lib/components/Threlte/Asteroid/AsteroidStats.svelte'
   import {
     AsteroidNumericControls as controls,
     AsteroidRangeLabels,
@@ -21,7 +21,7 @@
     sanitizeAsteroidSettings,
     type AsteroidRangeKey,
     type AsteroidSettings,
-  } from '../lib/components/Threlte/AsteroidSettings'
+  } from '../lib/components/Threlte/Asteroid/AsteroidSettings'
   import { SceneSchema, type SceneSettings } from '../lib/components/Threlte/SceneSettings'
   import RenderViewport from '../lib/components/Threlte/RenderViewport.svelte'
   import WebGLFailure from '../lib/components/Threlte/WebGLFailure.svelte'

@@ -1,6 +1,6 @@
 import { BufferGeometry, IcosahedronGeometry, Vector3 } from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { clamp, createRandom } from '../../utils/math'
+import { clamp, createRandom } from '../../../utils/math'
 
 export type AsteroidGeometryOptions = {
   seed: number

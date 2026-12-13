@@ -6,7 +6,6 @@
     Color,
     Group,
     MathUtils,
-    MeshStandardMaterial,
     Object3D,
     PerspectiveCamera,
     Quaternion,
@@ -17,21 +16,14 @@
   import { onDestroy } from 'svelte'
   import { applyCameraView, readCameraView, type CameraView } from '../../utils/cameraView'
   import { downloadScenePng as downloadScenePngFile } from '../../utils/downloadScenePng'
-  import { traceSpan } from '../../utils/perfTrace'
   import { createRandom } from '../../utils/math'
-  import { createAsteroidGeometry } from './AsteroidGeometry'
+  import Asteroid from './Asteroid/Asteroid.svelte'
   import {
     DefaultAsteroidSceneValues,
     DefaultAsteroidValues,
     type AsteroidSettings,
-  } from './AsteroidSettings'
-  import { AsteroidSurfaceBaker } from './AsteroidBake'
-  import {
-    configureAsteroidShader,
-    createBakeUniforms,
-    createRuntimeUniforms,
-  } from './AsteroidShaders'
-  import { asteroidStats } from './AsteroidStats.svelte'
+  } from './Asteroid/AsteroidSettings'
+  import { asteroidStats } from './Asteroid/AsteroidStats.svelte'
   import { sunPosition, type SceneSettings } from './SceneSettings'
 
   const SHADOW_MAP_SIZE = 4096
@@ -55,121 +47,10 @@
 
   const { camera, renderer, scene, invalidate, dpr } = useThrelte()
 
-  const shape = $derived(
-    traceSpan(
-      'cpu:createAsteroidGeometry',
-      () =>
-        createAsteroidGeometry({
-          seed: settings.seed,
-          elongation: settings.elongation,
-          flatness: settings.flatness,
-          facetCount: settings.facetCount,
-          edgeSoftness: settings.edgeSoftness,
-          lumpiness: settings.lumpiness,
-          ruggedness: settings.ruggedness,
-          layering: settings.layering,
-          layerFrequency: settings.layerFrequency,
-          craterDensity: settings.craterDensity,
-          craterSize: settings.craterSize,
-          craterDepth: settings.craterDepth,
-          meshDetail: settings.meshDetail,
-        }),
-      { detail: settings.meshDetail }
-    )
-  )
-
-  $effect(() => {
-    const geometry = shape.geometry
-    return () => geometry.dispose()
-  })
-
-  const bakeUniforms = createBakeUniforms()
-  const runtimeUniforms = createRuntimeUniforms()
-  const material = new MeshStandardMaterial({ color: '#ffffff', metalness: 0, toneMapped: false })
-  material.onBeforeCompile = (shader) => configureAsteroidShader(shader, runtimeUniforms)
-  material.customProgramCacheKey = () => 'asteroid-surface-v3'
-
-  const baker = new AsteroidSurfaceBaker(renderer, bakeUniforms)
-  onDestroy(() => baker.dispose())
-
+  let asteroid: { flushBake: () => Promise<void> } | undefined = $state(undefined)
+  let boundingRadius = $state(0)
   // Set while baking so the stats wrapper does not count these renders as frames.
   let baking = false
-  let bakeReady = $state(false)
-  let bakeGeneration = 0
-  let flushBake: (() => Promise<void>) | undefined
-
-  const PREVIEW_BAKE_SIZE = 512
-  const FULL_BAKE_DELAY_MS = 350
-
-  // The surface is evaluated once into a cube map. A coarse bake runs straight away so editing
-  // stays responsive, then the full-resolution bake follows once the settings stop changing.
-  $effect(() => {
-    const geometry = shape.geometry
-    const starCentre = shape.starCentre
-    bakeUniforms.uNoiseOffset.value.copy(shape.noiseOffset)
-    bakeUniforms.uLayerAxis.value.copy(shape.layerAxis)
-    bakeUniforms.uDetailScale.value = settings.detailScale
-    bakeUniforms.uCrack.value = settings.crackAmount
-    bakeUniforms.uBoulder.value = settings.boulderAmount
-    bakeUniforms.uMicroCrater.value = settings.microCraterAmount
-    bakeUniforms.uLayering.value = settings.layering
-    bakeUniforms.uLayerFrequency.value = settings.layerFrequency
-    bakeUniforms.uMottling.value = settings.mottling
-    bakeUniforms.uFlecks.value = settings.flecks
-    runtimeUniforms.uStarCentre.value.copy(starCentre)
-
-    const fullSize = settings.surfaceResolution
-    const previewSize = Math.min(PREVIEW_BAKE_SIZE, fullSize)
-    const generation = ++bakeGeneration
-    let fullBaked = fullSize <= PREVIEW_BAKE_SIZE
-    let timer = 0
-
-    const runBake = (size: number) => {
-      baking = true
-      try {
-        const result = baker.bake(size)
-        runtimeUniforms.uBaked.value = result.texture
-        asteroidStats.bakeMs = result.milliseconds
-        asteroidStats.bakeSize = result.size
-        asteroidStats.bakeMegabytes = result.megabytes
-        bakeReady = true
-      } finally {
-        baking = false
-      }
-      invalidate()
-    }
-
-    const bakeFull = () => {
-      if (generation !== bakeGeneration || fullBaked) return
-      window.clearTimeout(timer)
-      fullBaked = true
-      runBake(fullSize)
-    }
-
-    baker.setGeometry(geometry, starCentre)
-    const started = baker.ready().then(() => {
-      if (generation !== bakeGeneration) return
-      runBake(previewSize)
-      baker.keepOnly([previewSize, fullSize])
-      if (!fullBaked) timer = window.setTimeout(bakeFull, FULL_BAKE_DELAY_MS)
-    })
-    flushBake = async () => {
-      await started
-      bakeFull()
-    }
-
-    return () => window.clearTimeout(timer)
-  })
-
-  $effect(() => {
-    runtimeUniforms.uBump.value = settings.bumpStrength
-    runtimeUniforms.uTint.value = new Color(settings.tint)
-    runtimeUniforms.uBrightness.value = settings.brightness
-    runtimeUniforms.uContrast.value = settings.contrast
-    runtimeUniforms.uExposure.value = settings.exposure
-    material.roughness = settings.roughness
-    invalidate()
-  })
 
   // The shared canvas defaults to a pixel ratio of 1, which aliases fine shader detail.
   $effect(() => {
@@ -178,17 +59,6 @@
   })
 
   $effect(() => {
-    const geometry = shape.geometry
-    let bytes = geometry.index ? geometry.index.array.byteLength : 0
-    for (const name of Object.keys(geometry.attributes)) {
-      bytes += geometry.attributes[name].array.byteLength
-    }
-    asteroidStats.meshVertices = geometry.attributes.position.count
-    asteroidStats.meshTriangles = Math.round(
-      (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3
-    )
-    asteroidStats.geometryMegabytes = bytes / (1024 * 1024)
-    asteroidStats.geometryBuildMs = shape.buildMs
     asteroidStats.shadowMapSize = SHADOW_MAP_SIZE
   })
 
@@ -282,8 +152,8 @@
       const view = $camera
       if (view instanceof PerspectiveCamera) {
         const distance = view.position.length()
-        const radius = shape.boundingRadius
-        if (distance > radius) {
+        const radius = boundingRadius
+        if (radius > 0 && distance > radius) {
           const tanHalfFov = Math.tan(MathUtils.degToRad(view.fov / 2))
           const radiusPixels =
             (Math.tan(Math.asin(radius / distance)) / tanHalfFov) * (renderer.domElement.height / 2)
@@ -318,8 +188,8 @@
 
   // Fit the shadow frustum to the body so self-shadowing stays crisp for every seed.
   $effect(() => {
-    if (!light) return
-    const radius = shape.boundingRadius * 1.08
+    if (!light || boundingRadius <= 0) return
+    const radius = boundingRadius * 1.08
     const shadowCamera = light.shadow.camera
     shadowCamera.left = -radius
     shadowCamera.right = radius
@@ -383,7 +253,7 @@
 
   export async function downloadScenePng(fileName = 'asteroid-render.png') {
     // Make sure the full-resolution surface is baked before capturing.
-    await flushBake?.()
+    await asteroid?.flushBake()
     return downloadScenePngFile(
       renderer,
       scene,
@@ -430,6 +300,11 @@
 
 <T.Group rotation={[0, 0, (sceneSettings.axialTilt * Math.PI) / 180]}>
   <T.Group bind:ref={spinGroup}>
-    <T.Mesh geometry={shape.geometry} {material} visible={bakeReady} castShadow receiveShadow />
+    <Asteroid
+      bind:this={asteroid}
+      bind:boundingRadius
+      {settings}
+      onBakingChange={(value) => (baking = value)}
+    />
   </T.Group>
 </T.Group>

@@ -1,4 +1,4 @@
-import { AsteroidSchema } from '../src/lib/components/Threlte/AsteroidSettings'
+import { AsteroidSchema } from '../src/lib/components/Threlte/Asteroid/AsteroidSettings'
 import { runAutoGenerator } from './lib/autoGenerate'
 
 runAutoGenerator({
