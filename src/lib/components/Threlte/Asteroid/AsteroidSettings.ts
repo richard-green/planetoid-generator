@@ -10,6 +10,7 @@ import {
 } from '../../../types/settingsSchema'
 import { cameraViewCliArgs, type CameraView } from '../../../utils/cameraView'
 import { DefaultSceneValues, SceneSchema, type SceneSettings } from '../SceneSettings'
+import { AsteroidPaletteNames, type AsteroidPaletteName } from './AsteroidPalettes'
 
 export type AsteroidSettings = {
   seed: number
@@ -39,6 +40,11 @@ export type AsteroidSettings = {
   boulderAmount: number
   microCraterAmount: number
   tint: string
+  colorPalette: AsteroidPaletteName
+  colorEnhancement: number
+  weathering: number
+  hueVariation: number
+  hueScale: number
   brightness: number
   contrast: number
   mottling: number
@@ -81,7 +87,12 @@ export const DefaultAsteroidValues: AsteroidSettings = {
   crackAmount: 0.5,
   boulderAmount: 0.5,
   microCraterAmount: 0.25,
-  tint: '#8c8a86',
+  tint: '#ffffff',
+  colorPalette: 'sTypeSilicate',
+  colorEnhancement: 1,
+  weathering: 1,
+  hueVariation: 1,
+  hueScale: 1,
   brightness: 1.15,
   contrast: 1,
   mottling: 0.5,
@@ -348,11 +359,54 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
     max: 1,
     step: 0.01,
   },
+  colorPalette: {
+    kind: 'enum',
+    label: 'Palette',
+    cliFlag: '--color-palette',
+    section: 'color',
+    options: AsteroidPaletteNames,
+  },
   tint: {
     kind: 'color',
-    label: 'Tint',
+    label: 'Tint (multiplies the palette)',
     cliFlag: '--tint',
     section: 'color',
+  },
+  colorEnhancement: {
+    kind: 'number',
+    label: 'Colour enhancement (0 = greyscale)',
+    cliFlag: '--color-enhancement',
+    section: 'color',
+    min: 0,
+    max: 3,
+    step: 0.05,
+  },
+  weathering: {
+    kind: 'number',
+    label: 'Fresh slopes and rims (0 = off)',
+    cliFlag: '--weathering',
+    section: 'color',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  hueVariation: {
+    kind: 'number',
+    label: 'Regional hue patches (0 = off)',
+    cliFlag: '--hue-variation',
+    section: 'color',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  hueScale: {
+    kind: 'number',
+    label: 'Hue patch scale',
+    cliFlag: '--hue-scale',
+    section: 'color',
+    min: 0.3,
+    max: 3,
+    step: 0.05,
   },
   brightness: {
     kind: 'number',

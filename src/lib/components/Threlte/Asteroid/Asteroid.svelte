@@ -4,6 +4,7 @@
   import { onDestroy } from 'svelte'
   import { traceSpan } from '../../../utils/perfTrace'
   import { createAsteroidGeometry } from './AsteroidGeometry'
+  import { AsteroidPalettes } from './AsteroidPalettes'
   import type { AsteroidSettings } from './AsteroidSettings'
   import { AsteroidSurfaceBaker } from './AsteroidBake'
   import {
@@ -65,7 +66,7 @@
   const runtimeUniforms = createRuntimeUniforms()
   const material = new MeshStandardMaterial({ color: '#ffffff', metalness: 0, toneMapped: false })
   material.onBeforeCompile = (shader) => configureAsteroidShader(shader, runtimeUniforms)
-  material.customProgramCacheKey = () => 'asteroid-surface-v3'
+  material.customProgramCacheKey = () => 'asteroid-surface-v4'
 
   const baker = new AsteroidSurfaceBaker(renderer, bakeUniforms)
   onDestroy(() => baker.dispose())
@@ -138,6 +139,16 @@
   })
 
   $effect(() => {
+    const palette = AsteroidPalettes[settings.colorPalette]
+    runtimeUniforms.uPaletteBase.value.set(palette.base)
+    runtimeUniforms.uPaletteAccent.value.set(palette.accent)
+    runtimeUniforms.uPaletteFresh.value.set(palette.fresh)
+    runtimeUniforms.uPaletteAlbedo.value = palette.albedo
+    runtimeUniforms.uEnhancement.value = settings.colorEnhancement
+    runtimeUniforms.uWeathering.value = settings.weathering
+    runtimeUniforms.uHueVariation.value = settings.hueVariation
+    runtimeUniforms.uHueScale.value = settings.hueScale
+    runtimeUniforms.uHueOffset.value.copy(shape.noiseOffset).addScalar(17.3)
     runtimeUniforms.uBump.value = settings.bumpStrength
     runtimeUniforms.uTint.value = new Color(settings.tint)
     runtimeUniforms.uBrightness.value = settings.brightness

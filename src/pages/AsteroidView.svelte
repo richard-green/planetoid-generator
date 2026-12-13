@@ -3,6 +3,11 @@
   import '../styles/common.css'
   import CollapsibleControl from '../lib/components/Controls/CollapsibleControl.svelte'
   import ColorPicker from '../lib/components/Controls/ColorPicker.svelte'
+  import PaletteControl from '../lib/components/Controls/PaletteControl.svelte'
+  import {
+    AsteroidPaletteNames,
+    AsteroidPalettePreviews,
+  } from '../lib/components/Threlte/Asteroid/AsteroidPalettes'
   import ExportSplitButton from '../lib/components/Controls/ExportSplitButton.svelte'
   import FullscreenControl from '../lib/components/Controls/FullscreenControl.svelte'
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
@@ -437,6 +442,13 @@
           </div>
         </CollapsibleControl>
         <CollapsibleControl title={AsteroidUiLabels.color} bind:open={colorOpen}>
+          <PaletteControl
+            id={controlId('colorPalette')}
+            title={schema.colorPalette.label}
+            options={AsteroidPaletteNames}
+            palettes={AsteroidPalettePreviews}
+            bind:value={asteroid.colorPalette}
+          />
           <ColorPicker
             id={controlId('tint')}
             label={schema.tint.label}

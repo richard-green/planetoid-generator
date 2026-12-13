@@ -29,6 +29,15 @@ export type AsteroidRuntimeUniforms = {
   uStarCentre: IUniform<Vector3>
   uBump: IUniform<number>
   uTint: IUniform<Color>
+  uPaletteBase: IUniform<Color>
+  uPaletteAccent: IUniform<Color>
+  uPaletteFresh: IUniform<Color>
+  uPaletteAlbedo: IUniform<number>
+  uEnhancement: IUniform<number>
+  uWeathering: IUniform<number>
+  uHueVariation: IUniform<number>
+  uHueScale: IUniform<number>
+  uHueOffset: IUniform<Vector3>
   uBrightness: IUniform<number>
   uContrast: IUniform<number>
   uExposure: IUniform<number>
@@ -55,38 +64,27 @@ export function createRuntimeUniforms(): AsteroidRuntimeUniforms {
     uBaked: { value: null },
     uStarCentre: { value: new Vector3() },
     uBump: { value: 1 },
-    uTint: { value: new Color('#8c8a86') },
+    uTint: { value: new Color('#ffffff') },
+    uPaletteBase: { value: new Color('#8a8884') },
+    uPaletteAccent: { value: new Color('#8a8884') },
+    uPaletteFresh: { value: new Color('#8a8884') },
+    uPaletteAlbedo: { value: 1 },
+    uEnhancement: { value: 1 },
+    uWeathering: { value: 1 },
+    uHueVariation: { value: 1 },
+    uHueScale: { value: 1 },
+    uHueOffset: { value: new Vector3() },
     uBrightness: { value: 1 },
     uContrast: { value: 1 },
     uExposure: { value: 1 },
   }
 }
 
-const surfaceFieldGlsl = /* glsl */ `
-  uniform vec3 uNoiseOffset;
-  uniform vec3 uLayerAxis;
-  uniform float uDetailScale;
-  uniform float uCrack;
-  uniform float uBoulder;
-  uniform float uMicroCrater;
-  uniform float uLayering;
-  uniform float uLayerFrequency;
-  uniform float uMottling;
-  uniform float uFlecks;
-  uniform int uOne;
-  varying vec3 vAstPos;
-  varying vec3 vAstNormal;
-
+const noiseGlsl = /* glsl */ `
   float astHash31(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
     return fract((p.x + p.y) * p.z);
-  }
-
-  vec3 astHash33(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.xxy + p.yxx) * p.zyx);
   }
 
   // Quintic-interpolated value noise in [-1, 1].
@@ -108,6 +106,30 @@ const surfaceFieldGlsl = /* glsl */ `
       u.z
     );
     return v * 2.0 - 1.0;
+  }
+`
+
+const surfaceFieldGlsl = /* glsl */ `
+  uniform vec3 uNoiseOffset;
+  uniform vec3 uLayerAxis;
+  uniform float uDetailScale;
+  uniform float uCrack;
+  uniform float uBoulder;
+  uniform float uMicroCrater;
+  uniform float uLayering;
+  uniform float uLayerFrequency;
+  uniform float uMottling;
+  uniform float uFlecks;
+  uniform int uOne;
+  varying vec3 vAstPos;
+  varying vec3 vAstNormal;
+
+  ${noiseGlsl}
+
+  vec3 astHash33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
   }
 
   // Octaves whose wavelength is below roughly two pixels are faded out to avoid shimmering.
@@ -300,21 +322,51 @@ const runtimeUniformsGlsl = /* glsl */ `
   uniform vec3 uStarCentre;
   uniform float uBump;
   uniform vec3 uTint;
+  uniform vec3 uPaletteBase;
+  uniform vec3 uPaletteAccent;
+  uniform vec3 uPaletteFresh;
+  uniform float uPaletteAlbedo;
+  uniform float uEnhancement;
+  uniform float uWeathering;
+  uniform float uHueVariation;
+  uniform float uHueScale;
+  uniform vec3 uHueOffset;
   uniform float uBrightness;
   uniform float uContrast;
   uniform float uExposure;
   uniform mat3 normalMatrix;
   varying vec3 vAstPos;
   varying vec3 vAstNormal;
+
+  ${noiseGlsl}
 `
 
 // The baked cube map is indexed by direction from the body's star centre; every ray from that
 // point crosses the surface once, so the direction identifies the surface point.
+// Colour: regional accent patches (low-frequency noise) replace the old-surface base, then fresh
+// material shows on steep baked slopes and crater rims, and the enhancement slider scales the
+// whole palette's departure from neutral grey.
 const runtimeAlbedoGlsl = /* glsl */ `
   vec4 astBaked = texture(uBaked, normalize(vAstPos - uStarCentre));
   float astAlbedo = 0.2 * pow(max(astBaked.a / 0.2, 0.0001), uContrast);
+
+  vec3 astHueP = vAstPos * uHueScale * 0.9 + uHueOffset;
+  float astRegion = astNoise(astHueP) * 0.65 + astNoise(astHueP * 2.3 + 7.0) * 0.35;
+  float astPatch = smoothstep(0.05, 0.5, astRegion) * min(uHueVariation, 1.0);
+  float astFresh = smoothstep(0.5, 2.0, length(astBaked.rgb)) * min(uWeathering, 1.0);
+
+  vec3 astColor = mix(uPaletteBase, uPaletteAccent, astPatch);
+  astColor = mix(astColor, uPaletteFresh, astFresh);
+  // Past 1 the controls overdrive: patches push beyond the accent, fresh material brightens.
+  astColor += (uPaletteAccent - uPaletteBase) * astPatch * max(uHueVariation - 1.0, 0.0);
+  astColor += (uPaletteFresh - uPaletteBase) * astFresh * max(uWeathering - 1.0, 0.0);
+  astColor = max(astColor, vec3(0.0));
+  astAlbedo *= 1.0 + 0.3 * astFresh * uWeathering;
+
+  vec3 astRatio = astColor / max(dot(astColor, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  astRatio = max(mix(vec3(1.0), astRatio, uEnhancement), vec3(0.0));
   vec3 astTint = uTint / max(dot(uTint, vec3(0.333)), 0.0001);
-  diffuseColor.rgb = astTint * astAlbedo * uBrightness * 1.4;
+  diffuseColor.rgb = astRatio * astTint * astAlbedo * uPaletteAlbedo * uBrightness * 1.4;
 `
 
 const runtimeBumpGlsl = /* glsl */ `
