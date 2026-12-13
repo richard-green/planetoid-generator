@@ -8,6 +8,7 @@
   import ExportSplitButton from '../lib/components/Controls/ExportSplitButton.svelte'
   import TextureSizeControl from '../lib/components/Controls/TextureSizeControl.svelte'
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
+  import NumberInput from '../lib/components/Controls/NumberInput.svelte'
   import { DefaultTextureSize, type TextureSize } from '../lib/types/textureSize'
   import SolarSystemScene from '../lib/components/Threlte/SolarSystemScene.svelte'
   import {
@@ -180,7 +181,12 @@
         </label>
         <label class="compact-number-row">
           <span>Orbit spacing</span>
-          <input type="number" min="0.25" max="10" step="0.25" bind:value={orbitScale} />
+          <NumberInput
+            id="orbit-scale"
+            step={0.25}
+            value={orbitScale}
+            oninput={(value) => (orbitScale = Math.min(Math.max(value, 0.25), 10))}
+          />
         </label>
         <TextureSizeControl
           id="solar-system-texture-size"

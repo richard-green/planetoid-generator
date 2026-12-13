@@ -15,6 +15,7 @@
   import { downloadPresetJson } from '../lib/utils/downloadJson'
   import { fileTimestamp } from '../lib/utils/fileTimestamp'
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
+  import NumberInput from '../lib/components/Controls/NumberInput.svelte'
   import TextureSizeControl from '../lib/components/Controls/TextureSizeControl.svelte'
   import PageTitle from '../lib/components/Layout/PageTitle.svelte'
   import StarsScene from '../lib/components/Threlte/StarsScene.svelte'
@@ -462,13 +463,11 @@
 {#snippet numberInput(control: StarRangeKey)}
   <label class="compact-number-row">
     <span>{StarRangeLabels[control]}</span>
-    <input
+    <NumberInput
       id={controlId(control)}
-      type="number"
-      min={MinValues[control]}
-      max={MaxValues[control]}
       step={StepValues[control]}
-      bind:value={star[control]}
+      value={star[control]}
+      oninput={(value) => (star[control] = value)}
     />
   </label>
 {/snippet}

@@ -26,7 +26,7 @@
     >
       🎲
     </button>
-    <input {id} type="number" {min} {max} {step} bind:value />
+    <input {id} type="number" {step} bind:value />
   </div>
 </div>
 

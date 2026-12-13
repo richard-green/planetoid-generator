@@ -4,6 +4,7 @@
   import CollapsibleControl from '../lib/components/Controls/CollapsibleControl.svelte'
   import ColorPicker from '../lib/components/Controls/ColorPicker.svelte'
   import PaletteControl from '../lib/components/Controls/PaletteControl.svelte'
+  import NumberInput from '../lib/components/Controls/NumberInput.svelte'
   import {
     AsteroidPaletteNames,
     AsteroidPalettePreviews,
@@ -376,25 +377,21 @@
         <div class="control-grid">
           <label class="compact-number-row">
             <span>Tumble speed (degrees/s)</span>
-            <input
+            <NumberInput
               id="tumble-speed"
-              type="number"
-              min="1"
-              max="90"
-              step="1"
-              bind:value={tumbleSpeed}
+              step={1}
+              value={tumbleSpeed}
+              oninput={(value) => (tumbleSpeed = Math.min(Math.max(value, 1), 90))}
               disabled={!tumble}
             />
           </label>
           <label class="compact-number-row">
             <span>Tumble wobble</span>
-            <input
+            <NumberInput
               id="tumble-wobble"
-              type="number"
-              min="0"
-              max="1"
-              step="0.05"
-              bind:value={tumbleWobble}
+              step={0.05}
+              value={tumbleWobble}
+              oninput={(value) => (tumbleWobble = Math.min(Math.max(value, 0), 1))}
               disabled={!tumble}
             />
           </label>
@@ -468,14 +465,11 @@
 {#snippet numberInput(control: AsteroidRangeKey)}
   <label class="compact-number-row">
     <span>{AsteroidRangeLabels[control]}</span>
-    <input
+    <NumberInput
       id={controlId(control)}
-      type="number"
-      min={schema[control].min}
-      max={schema[control].max}
       step={schema[control].step}
       value={numberControlValue(control)}
-      oninput={(event) => updateNumberControl(control, event.currentTarget.valueAsNumber)}
+      oninput={(value) => updateNumberControl(control, value)}
     />
   </label>
 {/snippet}

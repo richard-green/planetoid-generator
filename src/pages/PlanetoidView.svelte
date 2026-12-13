@@ -15,6 +15,7 @@
   import { fileTimestamp as getTimestamp } from '../lib/utils/fileTimestamp'
   import PalettePicker from '../lib/components/Controls/PalettePicker.svelte'
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
+  import NumberInput from '../lib/components/Controls/NumberInput.svelte'
   import ColorPicker from '../lib/components/Controls/ColorPicker.svelte'
   import TextureSizeControl from '../lib/components/Controls/TextureSizeControl.svelte'
   import ViewModeControl from '../lib/components/Controls/ViewModeControl.svelte'
@@ -1056,14 +1057,11 @@
 {#snippet numberInput(control: PlanetoidRangeKey, disabled = false)}
   <label class="compact-number-row">
     <span>{PlanetoidRangeLabels[control]}</span>
-    <input
+    <NumberInput
       id={controlId(control)}
-      type="number"
-      min={PlanetoidSchema[control].min}
-      max={PlanetoidSchema[control].max}
       step={PlanetoidSchema[control].step}
       value={numberControlValue(control)}
-      oninput={(event) => updateNumberControl(control, event.currentTarget.valueAsNumber)}
+      oninput={(value) => updateNumberControl(control, value)}
       {disabled}
     />
   </label>

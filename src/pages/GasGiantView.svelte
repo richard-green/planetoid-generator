@@ -15,6 +15,7 @@
   import { fileTimestamp as getTimestamp } from '../lib/utils/fileTimestamp'
   import PalettePicker from '../lib/components/Controls/PalettePicker.svelte'
   import SeedControl from '../lib/components/Controls/SeedControl.svelte'
+  import NumberInput from '../lib/components/Controls/NumberInput.svelte'
   import ColorPicker from '../lib/components/Controls/ColorPicker.svelte'
   import TextureSizeControl from '../lib/components/Controls/TextureSizeControl.svelte'
   import ViewModeControl from '../lib/components/Controls/ViewModeControl.svelte'
@@ -875,15 +876,12 @@
 {#snippet numberInput(control: GasGiantRangeKey, disabled = false, oninput?: () => void)}
   <label class="compact-number-row">
     <span>{GasGiantRangeLabels[control]}</span>
-    <input
+    <NumberInput
       id={controlId(control)}
-      type="number"
-      min={MinValues[control]}
-      max={MaxValues[control]}
       step={StepValues[control]}
       value={numberControlValue(control)}
-      oninput={(event) => {
-        updateNumberControl(control, event.currentTarget.valueAsNumber)
+      oninput={(value) => {
+        updateNumberControl(control, value)
         oninput?.()
       }}
       {disabled}
