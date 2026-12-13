@@ -6,6 +6,10 @@ export type AsteroidGeometryOptions = {
   seed: number
   elongation: number
   flatness: number
+  lobeCount: number
+  lobeSeparation: number
+  lobeSizeRatio: number
+  neckSmoothing: number
   facetCount: number
   edgeSoftness: number
   lumpiness: number
@@ -138,6 +142,11 @@ function smoothMin(a: number, b: number, k: number) {
   return Math.min(a, b) - h * h * k * 0.25
 }
 
+function smoothMax(a: number, b: number, k: number) {
+  const h = Math.max(k - Math.abs(a - b), 0) / k
+  return Math.max(a, b) + h * h * k * 0.25
+}
+
 function smoothStep(edge0: number, edge1: number, value: number) {
   const t = clamp((value - edge0) / (edge1 - edge0), 0, 1)
   return t * t * (3 - 2 * t)
@@ -152,10 +161,62 @@ function randomUnitVector(random: () => number) {
 
 type Crater = { direction: Vector3; radius: number; depth: number; cosLimit: number }
 
+/** An ellipsoid with its own orientation and centre, expressed relative to the star centre. */
+type Lobe = {
+  axes: Vector3[]
+  semiAxes: number[]
+  centre: Vector3
+  /** Axes divided by their semi-axis lengths, so a dot product gives the unit-sphere coordinate. */
+  scaledAxes: [Vector3, Vector3, Vector3]
+  /** The star centre-to-lobe-centre offset in the same unit-sphere coordinates. */
+  scaledCentre: [number, number, number]
+  /** Squared length of scaledCentre; below 1 means the star centre lies inside the lobe. */
+  centreDistanceSquared: number
+}
+
+function createLobe(axes: Vector3[], semiAxes: number[], centre: Vector3): Lobe {
+  const scaledAxes = axes.map((axis, index) => axis.clone().divideScalar(semiAxes[index])) as [
+    Vector3,
+    Vector3,
+    Vector3,
+  ]
+  const scaledCentre = scaledAxes.map((axis) => axis.dot(centre)) as [number, number, number]
+  return {
+    axes,
+    semiAxes,
+    centre,
+    scaledAxes,
+    scaledCentre,
+    centreDistanceSquared: scaledCentre.reduce((sum, value) => sum + value * value, 0),
+  }
+}
+
+/** Distance from the star centre to where a ray in `direction` leaves the lobe. */
+function lobeExitDistance(lobe: Lobe, direction: Vector3) {
+  let a = 0
+  let b = 0
+  for (let index = 0; index < 3; index++) {
+    const along = direction.dot(lobe.scaledAxes[index])
+    a += along * along
+    b += along * lobe.scaledCentre[index]
+  }
+  const discriminant = b * b - a * (lobe.centreDistanceSquared - 1)
+  return (b + Math.sqrt(Math.max(discriminant, 0))) / a
+}
+
+/** Orthonormal axes whose first axis points along `primary`. */
+function basisAround(primary: Vector3, random: () => number): [Vector3, Vector3, Vector3] {
+  const first = primary.clone().normalize()
+  const second = randomUnitVector(random)
+  second.addScaledVector(first, -second.dot(first)).normalize()
+  return [first, second, new Vector3().crossVectors(first, second)]
+}
+
 /**
  * Builds a welded, centred icosphere whose vertices are pushed along their radial direction by
- * a seeded shape function: an ellipsoid cut by random fracture planes (smooth-min), plus lumps,
- * ridged rubble, bedding terraces and craters. Radial displacement keeps the shape star-convex.
+ * a seeded shape function: one or more fused ellipsoid lobes cut by random fracture planes
+ * (smooth-min), plus lumps, ridged rubble, bedding terraces and craters. Every lobe contains the
+ * star centre, so the radial displacement keeps the whole shape star-convex.
  */
 export function createAsteroidGeometry(options: AsteroidGeometryOptions): AsteroidGeometryResult {
   const startedAt = performance.now()
@@ -183,13 +244,76 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
     return 1 / Math.sqrt(a * a + b * b + c * c)
   }
 
+  // Lobes draw from their own generator so a single lobe reproduces the pre-lobe shapes exactly.
+  const lobeCount = clamp(Math.round(options.lobeCount), 1, 4)
+  const lobeRandom = createRandom(Math.round(options.seed) * 104729 + 977)
+  const lobes: Lobe[] = []
+  if (lobeCount === 1) {
+    lobes.push(createLobe([axisA, axisB, axisC], [semiA, semiB, semiC], new Vector3()))
+  } else {
+    const joins: Vector3[] = [axisA.clone()]
+    for (let index = 1; index < lobeCount; index++) {
+      let join = randomUnitVector(lobeRandom)
+      if (index === 1) {
+        join = axisA.clone().multiplyScalar(-1).addScaledVector(join, 0.35).normalize()
+      } else {
+        for (let attempt = 0; attempt < 12; attempt++) {
+          if (joins.every((other) => other.dot(join) < 0.35)) break
+          join = randomUnitVector(lobeRandom)
+        }
+      }
+      joins.push(join)
+    }
+
+    joins.forEach((join, index) => {
+      const size =
+        index === 0 ? 1 : Math.min(1, options.lobeSizeRatio * (0.85 + 0.3 * lobeRandom()))
+      const axes =
+        index === 0
+          ? [axisA, axisB, axisC]
+          : basisAround(
+              join.clone().addScaledVector(randomUnitVector(lobeRandom), 0.45),
+              lobeRandom
+            )
+      const semi = [semiA, semiB, semiC].map((value) => value * size * (0.92 + 0.16 * lobeRandom()))
+      // The centre sits `separation` of the way out from the star centre to the lobe's far side
+      // (capped below 1), so the star centre always stays inside the lobe.
+      const inverse = axes.reduce((sum, axis, k) => sum + (join.dot(axis) / semi[k]) ** 2, 0)
+      const distance = options.lobeSeparation * 0.92 * (1 / Math.sqrt(inverse))
+      lobes.push(createLobe(axes, semi, join.clone().multiplyScalar(distance)))
+    })
+  }
+
+  const neckK = 0.03 + 0.6 * options.neckSmoothing
+  const bodyRadius = (direction: Vector3) => {
+    let radius = lobeExitDistance(lobes[0], direction)
+    for (let index = 1; index < lobes.length; index++) {
+      radius = smoothMax(radius, lobeExitDistance(lobes[index], direction), neckK)
+    }
+    return radius
+  }
+
+  // Planes trim the outside of the body. Reach is measured by the body's support distance so the
+  // waist between lobes does not pull every cut inwards; one lobe keeps the radial measure.
+  const planeReach = (normal: Vector3) => {
+    if (lobes.length === 1) return bodyRadius(normal)
+    let reach = 0
+    for (const lobe of lobes) {
+      let spread = 0
+      for (let k = 0; k < 3; k++) spread += (lobe.semiAxes[k] * normal.dot(lobe.axes[k])) ** 2
+      reach = Math.max(reach, lobe.centre.dot(normal) + Math.sqrt(spread))
+    }
+    return reach
+  }
+
   const planeCount = Math.max(0, Math.round(options.facetCount))
   const planeNormals: Vector3[] = []
   const planeOffsets: number[] = []
   for (let index = 0; index < planeCount; index++) {
     const normal = randomUnitVector(random)
     planeNormals.push(normal)
-    planeOffsets.push(ellipsoidRadius(normal) * (0.6 + 0.3 * random()))
+    const cut = lobes.length === 1 ? 0.6 + 0.3 * random() : 0.78 + 0.2 * random()
+    planeOffsets.push(planeReach(normal) * cut)
   }
   const edgeK = 0.02 + 0.35 * options.edgeSoftness
 
@@ -222,7 +346,7 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
   for (let index = 0; index < position.count; index++) {
     direction.fromBufferAttribute(position, index).normalize()
 
-    let radius = ellipsoidRadius(direction)
+    let radius = bodyRadius(direction)
     for (let plane = 0; plane < planeCount; plane++) {
       const facing = direction.dot(planeNormals[plane])
       if (facing > 1e-3) radius = smoothMin(radius, planeOffsets[plane] / facing, edgeK)

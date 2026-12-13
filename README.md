@@ -13,8 +13,9 @@ https://rdgreen.dev/planetoids/
 ## What this project does
 
 - Interactive browser UI for procedural planetoid generation
-- Asteroid generator (`#/asteroids`): angular fractured or heavily cratered rock bodies with a hard
-  sun and self-shadowing, textured with seamless 3D procedural detail (no UV maps)
+- Asteroid generator (`#/asteroids`): angular fractured or heavily cratered rock bodies, including
+  fused multi-lobe contact binaries, with a hard sun and self-shadowing, textured with seamless 3D
+  procedural detail (no UV maps)
 - Tunable controls for color, geometry, craters, ridges, rifts, volcanoes, and material properties
 - Crater rims use seeded spatial erosion for irregular edges without repeating lobes; age and sharpness control how worn they appear.
 - Optional polar ice caps with coverage, seeded edge breakup, editable palette stops, and tint controls

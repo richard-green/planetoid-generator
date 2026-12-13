@@ -18,6 +18,10 @@ export type AsteroidSettings = {
   exportSupersampling: number
   elongation: number
   flatness: number
+  lobeCount: number
+  lobeSeparation: number
+  lobeSizeRatio: number
+  neckSmoothing: number
   facetCount: number
   edgeSoftness: number
   lumpiness: number
@@ -57,6 +61,10 @@ export const DefaultAsteroidValues: AsteroidSettings = {
   exportSupersampling: 2,
   elongation: 0.9,
   flatness: 0.35,
+  lobeCount: 2,
+  lobeSeparation: 0.85,
+  lobeSizeRatio: 0.8,
+  neckSmoothing: 0.4,
   facetCount: 14,
   edgeSoftness: 0.12,
   lumpiness: 0.4,
@@ -142,6 +150,43 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
     kind: 'number',
     label: 'Flatness',
     cliFlag: '--flatness',
+    section: 'shape',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  lobeCount: {
+    kind: 'number',
+    label: 'Lobes',
+    cliFlag: '--lobe-count',
+    section: 'shape',
+    min: 1,
+    max: 4,
+    step: 1,
+    integer: true,
+  },
+  lobeSeparation: {
+    kind: 'number',
+    label: 'Lobe separation',
+    cliFlag: '--lobe-separation',
+    section: 'shape',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  lobeSizeRatio: {
+    kind: 'number',
+    label: 'Lobe size ratio',
+    cliFlag: '--lobe-size-ratio',
+    section: 'shape',
+    min: 0.3,
+    max: 1,
+    step: 0.05,
+  },
+  neckSmoothing: {
+    kind: 'number',
+    label: 'Neck smoothing',
+    cliFlag: '--neck-smoothing',
     section: 'shape',
     min: 0,
     max: 1,
