@@ -93,6 +93,9 @@
     bakeUniforms.uLayerFrequency.value = settings.layerFrequency
     bakeUniforms.uMottling.value = settings.mottling
     bakeUniforms.uFlecks.value = settings.flecks
+    bakeUniforms.uGravel.value = settings.gravelAmount
+    bakeUniforms.uGravelCover.value = settings.gravelCoverage
+    bakeUniforms.uGravelSize.value = settings.gravelSize
     runtimeUniforms.uStarCentre.value.copy(starCentre)
 
     const fullSize = settings.surfaceResolution

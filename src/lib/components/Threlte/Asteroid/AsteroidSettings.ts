@@ -39,6 +39,9 @@ export type AsteroidSettings = {
   crackAmount: number
   boulderAmount: number
   microCraterAmount: number
+  gravelAmount: number
+  gravelCoverage: number
+  gravelSize: number
   tint: string
   colorPalette: AsteroidPaletteName
   colorEnhancement: number
@@ -87,6 +90,9 @@ export const DefaultAsteroidValues: AsteroidSettings = {
   crackAmount: 0.5,
   boulderAmount: 0.5,
   microCraterAmount: 0.25,
+  gravelAmount: 0.6,
+  gravelCoverage: 0.4,
+  gravelSize: 1,
   tint: '#ffffff',
   colorPalette: 'sTypeSilicate',
   colorEnhancement: 1,
@@ -348,6 +354,33 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
     section: 'surface',
     min: 0,
     max: 1,
+    step: 0.05,
+  },
+  gravelAmount: {
+    kind: 'number',
+    label: 'Gravel granules (0 = off)',
+    cliFlag: '--gravel-amount',
+    section: 'surface',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  gravelCoverage: {
+    kind: 'number',
+    label: 'Gravel coverage',
+    cliFlag: '--gravel-coverage',
+    section: 'surface',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  gravelSize: {
+    kind: 'number',
+    label: 'Gravel granule size (smaller = finer)',
+    cliFlag: '--gravel-size',
+    section: 'surface',
+    min: 0.4,
+    max: 3,
     step: 0.05,
   },
   roughness: {
