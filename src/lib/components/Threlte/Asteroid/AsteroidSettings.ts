@@ -376,7 +376,7 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
   },
   gravelSize: {
     kind: 'number',
-    label: 'Gravel granule size (smaller = finer)',
+    label: 'Gravel granule size (larger = coarser)',
     cliFlag: '--gravel-size',
     section: 'surface',
     min: 0.4,

@@ -20,9 +20,6 @@ export type AsteroidBakeUniforms = {
   uLayerFrequency: IUniform<number>
   uMottling: IUniform<number>
   uFlecks: IUniform<number>
-  uGravel: IUniform<number>
-  uGravelCover: IUniform<number>
-  uGravelSize: IUniform<number>
   uOne: IUniform<number>
 }
 
@@ -44,6 +41,9 @@ export type AsteroidRuntimeUniforms = {
   uBrightness: IUniform<number>
   uContrast: IUniform<number>
   uExposure: IUniform<number>
+  uGravel: IUniform<number>
+  uGravelCover: IUniform<number>
+  uGravelSize: IUniform<number>
 }
 
 export function createBakeUniforms(): AsteroidBakeUniforms {
@@ -58,9 +58,6 @@ export function createBakeUniforms(): AsteroidBakeUniforms {
     uLayerFrequency: { value: 6 },
     uMottling: { value: 0.5 },
     uFlecks: { value: 0.4 },
-    uGravel: { value: 0.5 },
-    uGravelCover: { value: 0.4 },
-    uGravelSize: { value: 1 },
     uOne: { value: 1 },
   }
 }
@@ -83,10 +80,19 @@ export function createRuntimeUniforms(): AsteroidRuntimeUniforms {
     uBrightness: { value: 1 },
     uContrast: { value: 1 },
     uExposure: { value: 1 },
+    uGravel: { value: 0.5 },
+    uGravelCover: { value: 0.4 },
+    uGravelSize: { value: 1 },
   }
 }
 
 const noiseGlsl = /* glsl */ `
+  vec3 astHash33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+  }
+
   float astHash31(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
@@ -126,31 +132,29 @@ const surfaceFieldGlsl = /* glsl */ `
   uniform float uLayerFrequency;
   uniform float uMottling;
   uniform float uFlecks;
-  uniform float uGravel;
-  uniform float uGravelCover;
-  uniform float uGravelSize;
   uniform int uOne;
   varying vec3 vAstPos;
   varying vec3 vAstNormal;
 
   ${noiseGlsl}
 
-  vec3 astHash33(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.xxy + p.yxx) * p.zyx);
-  }
+  // Each octave is rotated and offset relative to the last. Without that, every octave of the
+  // value noise shares one lattice orientation and the grid shows through as regular, axis-aligned
+  // structure that reads as etching.
+  const mat3 astOctaveRotation = mat3(0.0, -0.8, -0.6, 0.8, 0.36, -0.48, 0.6, -0.48, 0.64);
 
   // Octaves whose wavelength is below roughly two pixels are faded out to avoid shimmering.
   float astFbm(vec3 p, float pix) {
     float sum = 0.0;
     float amplitude = 0.5;
     float frequency = 1.0;
+    vec3 q = p;
     for (int i = 0; i < 6; i++) {
       float fade = 1.0 - smoothstep(0.25, 0.5, frequency * pix);
-      sum += astNoise(p * frequency) * amplitude * fade;
+      sum += astNoise(q) * amplitude * fade;
       amplitude *= 0.5;
       frequency *= 2.03;
+      q = astOctaveRotation * q * 2.03 + vec3(7.31, 3.17, 5.43);
     }
     return sum * 1.6;
   }
@@ -159,12 +163,16 @@ const surfaceFieldGlsl = /* glsl */ `
     float sum = 0.0;
     float amplitude = 0.5;
     float frequency = 1.0;
+    vec3 q = p;
     for (int i = 0; i < 5; i++) {
       float fade = 1.0 - smoothstep(0.25, 0.5, frequency * pix);
-      float ridge = 1.0 - abs(astNoise(p * frequency));
+      // Rounded crease: sqrt(n^2 + e) avoids the razor-thin veins of 1 - |n|.
+      float n = astNoise(q);
+      float ridge = (1.0 - sqrt(n * n + 0.03)) / 0.827;
       sum += ridge * ridge * amplitude * fade;
       amplitude *= 0.5;
       frequency *= 2.1;
+      q = astOctaveRotation * q * 2.1 + vec3(2.73, 8.11, 4.29);
     }
     return sum;
   }
@@ -206,34 +214,7 @@ const surfaceFieldGlsl = /* glsl */ `
     float crack;
     float rim;
     float patchMask;
-    float gravel;
-    float tone;
   };
-
-  // Rounded pebbles that do not overlap: the tallest of the nearby cells wins. 'tone' receives the
-  // winning pebble's own brightness so neighbouring granules differ.
-  float astGravelField(vec3 q, float salt, out float tone) {
-    vec3 base = floor(q - 0.5);
-    float height = 0.0;
-    tone = 0.0;
-    for (int ix = 0; ix < 2; ix++) {
-      for (int iy = 0; iy < 2; iy++) {
-        for (int iz = 0; iz < 2; iz++) {
-          vec3 cell = base + vec3(float(ix), float(iy), float(iz));
-          vec3 hash = astHash33(cell + salt);
-          vec3 centre = cell + 0.5 + (hash.yzx - 0.5) * 0.5;
-          float radius = 0.28 + 0.27 * hash.z;
-          float d = length(q - centre) / radius;
-          float dome = sqrt(max(1.0 - d * d, 0.0)) * radius * 0.6;
-          if (dome > height) {
-            height = dome;
-            tone = hash.x;
-          }
-        }
-      }
-    }
-    return height;
-  }
 
   // Height field in noise-space units; the caller converts to object units.
   AstSurface astSurface(vec3 pos, float pix) {
@@ -246,7 +227,7 @@ const surfaceFieldGlsl = /* glsl */ `
     float ridges = astRidged(p * 1.8 + warp, pn * 1.8);
     s.patchMask = smoothstep(0.35, 0.75, astNoise(p * 0.45 + 55.0));
 
-    float h = rugged * 0.11 + (ridges - 0.35) * 0.17;
+    float h = rugged * 0.11 + (ridges - 0.35) * 0.16;
 
     float bed = dot(pos, uLayerAxis) * uLayerFrequency * 0.75 + 0.9 * astNoise(p * 0.8 + 21.0);
     float ledge = smoothstep(0.25, 0.95, abs(fract(bed) - 0.5) * 2.0);
@@ -283,27 +264,6 @@ const surfaceFieldGlsl = /* glsl */ `
     float pits = astCellField(p * 9.3, 0.4 * uBoulder, 89.0, 1.0, rimC) / 9.3 * (1.0 - smoothstep(0.15, 0.4, pn * 9.3));
 
     s.height = (h + craters * 0.9 + boulders * 1.2 + pits) * (1.0 - 0.45 * s.patchMask);
-
-    s.gravel = 0.0;
-    s.tone = 0.5;
-    if (uGravel > 0.001) {
-      // Patches of dense granules: a regional noise gates them, coverage sets how much of the
-      // body they claim. Each octave fades out once its pebbles shrink below a texel.
-      float patchNoise = astNoise(p * 0.8 + 90.0) * 0.6 + astNoise(p * 2.1 + 12.0) * 0.4;
-      float threshold = 1.0 - uGravelCover;
-      s.gravel = smoothstep(threshold - 0.14, threshold + 0.14, patchNoise * 0.5 + 0.5);
-      float freqA = 20.0 * uGravelSize;
-      float freqB = 42.0 * uGravelSize;
-      float toneA;
-      float toneB;
-      float fineFade = 1.0 - smoothstep(0.15, 0.4, pn * freqB);
-      float coarseFade = 1.0 - smoothstep(0.15, 0.4, pn * freqA);
-      float gravelA = astGravelField(p * freqA, 101.0, toneA) / freqA * coarseFade;
-      float gravelB = astGravelField(p * freqB, 131.0, toneB) / freqB * fineFade;
-      float gravelHeight = max(gravelA, gravelB);
-      s.tone = gravelB > gravelA ? toneB : toneA;
-      s.height += gravelHeight * s.gravel * uGravel;
-    }
     return s;
   }
 `
@@ -357,7 +317,6 @@ const bakeFragmentShader = /* glsl */ `
     astAlbedo *= 1.0 + 0.35 * astS.patchMask;
     astAlbedo *= 1.0 - 0.6 * astS.crack;
     astAlbedo *= 1.0 + 0.5 * astS.rim;
-    astAlbedo *= 1.0 + uGravel * astS.gravel * 0.5 * (astS.tone - 0.5);
     float astFleck = smoothstep(0.76, 0.86, astNoise(astP * 31.0 + 3.0)) * (1.0 - smoothstep(0.1, 0.25, astPn * 31.0));
     astAlbedo += uFlecks * 0.45 * astFleck;
 
@@ -392,11 +351,47 @@ const runtimeUniformsGlsl = /* glsl */ `
   uniform float uBrightness;
   uniform float uContrast;
   uniform float uExposure;
+  uniform float uGravel;
+  uniform float uGravelCover;
+  uniform float uGravelSize;
   uniform mat3 normalMatrix;
   varying vec3 vAstPos;
   varying vec3 vAstNormal;
 
   ${noiseGlsl}
+
+  // Non-overlapping rounded pebbles, one per jittered cell; the tallest nearby one wins. Because
+  // each pebble is a sphere cap its slope is exact, so no finite differences are needed and the
+  // granule size is not tied to the baked texture's resolution. 'slope' is the height gradient
+  // (dimensionless), 'tone' the winning pebble's own brightness, and the return value its height.
+  float astPebbles(vec3 q, float salt, out vec3 slope, out float tone) {
+    vec3 base = floor(q - 0.5);
+    float best = 0.0;
+    slope = vec3(0.0);
+    tone = 0.5;
+    for (int ix = 0; ix < 2; ix++) {
+      for (int iy = 0; iy < 2; iy++) {
+        for (int iz = 0; iz < 2; iz++) {
+          vec3 cell = base + vec3(float(ix), float(iy), float(iz));
+          vec3 hash = astHash33(cell + salt);
+          vec3 centre = cell + 0.5 + (hash.yzx - 0.5) * 0.6;
+          float radius = 0.4 + 0.3 * hash.z;
+          vec3 offset = q - centre;
+          float reach = length(offset);
+          float d = reach / radius;
+          if (d < 0.95) {
+            float cap = sqrt(1.0 - d * d);
+            if (cap * radius > best) {
+              best = cap * radius;
+              tone = hash.x;
+              slope = -0.75 * d / cap * offset / max(reach, 0.0001);
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
 `
 
 // The baked cube map is indexed by direction from the body's star centre; every ray from that
@@ -421,6 +416,34 @@ const runtimeAlbedoGlsl = /* glsl */ `
   astColor = max(astColor, vec3(0.0));
   astAlbedo *= 1.0 + 0.3 * astFresh * uWeathering;
 
+  // Gravel: patchy granules shaded per pixel. Each octave fades out as its pebbles shrink toward
+  // the pixel footprint, so distant or small-scale gravel dissolves instead of shimmering.
+  vec3 astGravelSlope = vec3(0.0);
+  if (uGravel > 0.001) {
+    float astFootprint = length(fwidth(vAstPos));
+    float astFreqA = 26.0 / uGravelSize;
+    float astFreqB = astFreqA * 2.3;
+    float astFadeA = 1.0 - smoothstep(0.3, 0.7, astFootprint * astFreqA);
+    float astFadeB = 1.0 - smoothstep(0.3, 0.7, astFootprint * astFreqB);
+    float astPatchNoise = astNoise(vAstPos * 1.4 + uHueOffset * 0.7) * 0.6 + astNoise(vAstPos * 3.3 + 12.0) * 0.4;
+    float astThreshold = 1.0 - uGravelCover;
+    float astGravelMask = smoothstep(astThreshold - 0.14, astThreshold + 0.14, astPatchNoise * 0.5 + 0.5) * uGravel;
+
+    vec3 astSlopeA;
+    vec3 astSlopeB;
+    float astToneA;
+    float astToneB;
+    float astHeightA = astPebbles(vAstPos * astFreqA + uHueOffset, 101.0, astSlopeA, astToneA);
+    float astHeightB = astPebbles(vAstPos * astFreqB + uHueOffset * 1.7, 131.0, astSlopeB, astToneB);
+    astGravelSlope = (astSlopeA * astFadeA + astSlopeB * astFadeB * 0.6) * min(astGravelMask, 1.5);
+    vec3 astRadial = normalize(vAstNormal);
+    astGravelSlope -= astRadial * dot(astGravelSlope, astRadial);
+
+    float astGaps = 1.0 - smoothstep(0.0, 0.12, max(astHeightA * astFadeA, astHeightB * astFadeB));
+    float astTone = mix(astToneA, astToneB, astFadeB * 0.5);
+    astAlbedo *= 1.0 + astGravelMask * (0.55 * (astTone - 0.5) - 0.3 * astGaps) * max(astFadeA, astFadeB);
+  }
+
   vec3 astRatio = astColor / max(dot(astColor, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
   astRatio = max(mix(vec3(1.0), astRatio, uEnhancement), vec3(0.0));
   vec3 astTint = uTint / max(dot(uTint, vec3(0.333)), 0.0001);
@@ -428,7 +451,7 @@ const runtimeAlbedoGlsl = /* glsl */ `
 `
 
 const runtimeBumpGlsl = /* glsl */ `
-  normal = normalize(normalMatrix * normalize(normalize(vAstNormal) - astBaked.rgb * uBump));
+  normal = normalize(normalMatrix * normalize(normalize(vAstNormal) - (astBaked.rgb + astGravelSlope) * uBump));
 `
 
 export function configureAsteroidShader(

@@ -66,7 +66,7 @@
   const runtimeUniforms = createRuntimeUniforms()
   const material = new MeshStandardMaterial({ color: '#ffffff', metalness: 0, toneMapped: false })
   material.onBeforeCompile = (shader) => configureAsteroidShader(shader, runtimeUniforms)
-  material.customProgramCacheKey = () => 'asteroid-surface-v4'
+  material.customProgramCacheKey = () => 'asteroid-surface-v5'
 
   const baker = new AsteroidSurfaceBaker(renderer, bakeUniforms)
   onDestroy(() => baker.dispose())
@@ -93,9 +93,6 @@
     bakeUniforms.uLayerFrequency.value = settings.layerFrequency
     bakeUniforms.uMottling.value = settings.mottling
     bakeUniforms.uFlecks.value = settings.flecks
-    bakeUniforms.uGravel.value = settings.gravelAmount
-    bakeUniforms.uGravelCover.value = settings.gravelCoverage
-    bakeUniforms.uGravelSize.value = settings.gravelSize
     runtimeUniforms.uStarCentre.value.copy(starCentre)
 
     const fullSize = settings.surfaceResolution
@@ -152,6 +149,9 @@
     runtimeUniforms.uHueVariation.value = settings.hueVariation
     runtimeUniforms.uHueScale.value = settings.hueScale
     runtimeUniforms.uHueOffset.value.copy(shape.noiseOffset).addScalar(17.3)
+    runtimeUniforms.uGravel.value = settings.gravelAmount
+    runtimeUniforms.uGravelCover.value = settings.gravelCoverage
+    runtimeUniforms.uGravelSize.value = settings.gravelSize
     runtimeUniforms.uBump.value = settings.bumpStrength
     runtimeUniforms.uTint.value = new Color(settings.tint)
     runtimeUniforms.uBrightness.value = settings.brightness
