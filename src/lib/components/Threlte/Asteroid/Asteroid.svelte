@@ -22,6 +22,7 @@
     onBakingChange?: (baking: boolean) => void
   }
 
+  // eslint-disable-next-line no-useless-assignment -- The initial value is exposed through binding.
   let { settings, boundingRadius = $bindable(0), onBakingChange }: Props = $props()
 
   const { renderer, invalidate } = useThrelte()
@@ -66,7 +67,7 @@
   const runtimeUniforms = createRuntimeUniforms()
   const material = new MeshStandardMaterial({ color: '#ffffff', metalness: 0, toneMapped: false })
   material.onBeforeCompile = (shader) => configureAsteroidShader(shader, runtimeUniforms)
-  material.customProgramCacheKey = () => 'asteroid-surface-v5'
+  material.customProgramCacheKey = () => 'asteroid-surface-v6'
 
   const baker = new AsteroidSurfaceBaker(renderer, bakeUniforms)
   onDestroy(() => baker.dispose())
@@ -152,6 +153,7 @@
     runtimeUniforms.uGravel.value = settings.gravelAmount
     runtimeUniforms.uGravelCover.value = settings.gravelCoverage
     runtimeUniforms.uGravelSize.value = settings.gravelSize
+    runtimeUniforms.uGravelSettling.value = settings.gravelSettling
     runtimeUniforms.uBump.value = settings.bumpStrength
     runtimeUniforms.uTint.value = new Color(settings.tint)
     runtimeUniforms.uBrightness.value = settings.brightness
@@ -181,4 +183,11 @@
   }
 </script>
 
-<T.Mesh geometry={shape.geometry} {material} visible={bakeReady} castShadow receiveShadow />
+<T.Mesh
+  geometry={shape.geometry}
+  position={[-shape.centreOfMass.x, -shape.centreOfMass.y, -shape.centreOfMass.z]}
+  {material}
+  visible={bakeReady}
+  castShadow
+  receiveShadow
+/>

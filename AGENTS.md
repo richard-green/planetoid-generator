@@ -33,6 +33,10 @@ so agents and contributors get consistent flags/config every time.
 | Dev server    | `npm run dev`            | Starts Vite dev server                       |
 | Preview build | `npm run preview`        | Serves the production build locally          |
 
+ESLint parses TypeScript with Babel. Its JavaScript-only `no-undef` and
+`no-unused-vars` rules are disabled for TypeScript and Svelte because they
+misidentify type syntax; use the type-check scripts as well as lint.
+
 Before finishing a change, run the smallest combination of these that covers
 what you touched (e.g. `npm run lint` and `npm run typecheck:node` for a
 TypeScript change), and prefer `npm run build` when you want to validate the

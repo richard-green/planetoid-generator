@@ -7,6 +7,40 @@ import {
 } from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
+/** Volume centroid of a closed, consistently wound mesh with uniform density. */
+export function volumeCentroid(geometry: BufferGeometry): Vector3 {
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  const count = index ? index.count : position?.count ?? 0
+  if (!position || count < 3 || count % 3 !== 0) {
+    throw new Error('A triangle mesh with positions is required to calculate its volume centroid')
+  }
+
+  const reference = new Vector3().fromBufferAttribute(position, index ? index.getX(0) : 0)
+  const a = new Vector3()
+  const b = new Vector3()
+  const c = new Vector3()
+  const cross = new Vector3()
+  const weighted = new Vector3()
+  let volume6 = 0
+
+  for (let offset = 0; offset < count; offset += 3) {
+    a.fromBufferAttribute(position, index ? index.getX(offset) : offset).sub(reference)
+    b.fromBufferAttribute(position, index ? index.getX(offset + 1) : offset + 1).sub(reference)
+    c.fromBufferAttribute(position, index ? index.getX(offset + 2) : offset + 2).sub(reference)
+    const tetrahedronVolume6 = a.dot(cross.crossVectors(b, c))
+    volume6 += tetrahedronVolume6
+    weighted.addScaledVector(a, tetrahedronVolume6)
+    weighted.addScaledVector(b, tetrahedronVolume6)
+    weighted.addScaledVector(c, tetrahedronVolume6)
+  }
+
+  if (!Number.isFinite(volume6) || Math.abs(volume6) < 1e-12) {
+    throw new Error('Cannot calculate the volume centroid of a mesh with zero or invalid volume')
+  }
+  return weighted.multiplyScalar(1 / (4 * volume6)).add(reference)
+}
+
 function applySphericalUVs(geometry: BufferGeometry): void {
   const position = geometry.attributes.position
   const uv = new Float32Array(position.count * 2)

@@ -42,6 +42,7 @@ export type AsteroidSettings = {
   gravelAmount: number
   gravelCoverage: number
   gravelSize: number
+  gravelSettling: number
   tint: string
   colorPalette: AsteroidPaletteName
   colorEnhancement: number
@@ -93,6 +94,7 @@ export const DefaultAsteroidValues: AsteroidSettings = {
   gravelAmount: 0.6,
   gravelCoverage: 0.4,
   gravelSize: 1,
+  gravelSettling: 1,
   tint: '#ffffff',
   colorPalette: 'sTypeSilicate',
   colorEnhancement: 1,
@@ -383,6 +385,15 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
     max: 3,
     step: 0.05,
   },
+  gravelSettling: {
+    kind: 'number',
+    label: 'Gravel settling (0 = off)',
+    cliFlag: '--gravel-settling',
+    section: 'surface',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
   roughness: {
     kind: 'number',
     label: 'Roughness',
@@ -518,18 +529,30 @@ export function sanitizeAsteroidSceneSettings(input: unknown): SceneSettings {
   return { axialTilt, sunElevation, sunAscension }
 }
 
+export function sanitizeAsteroidPresetSettings(input: unknown): AsteroidConfiguration {
+  return { ...sanitizeAsteroidSettings(input), ...sanitizeAsteroidSceneSettings(input) }
+}
+
 export function buildAsteroidCliCommand(
   settings: AsteroidSettings,
   camera?: CameraView,
   sceneSettings: SceneSettings = DefaultAsteroidSceneValues
 ) {
+  const sanitizedSettings = sanitizeAsteroidSettings(settings)
   const args = toCliArgs(
     AsteroidSchema,
-    { ...sceneSettings, ...sanitizeAsteroidSettings(settings) },
+    { ...sceneSettings, ...sanitizedSettings },
     ['seed']
   )
   if (camera) args.push(...cameraViewCliArgs(camera))
-  args.push(AsteroidSchema.seed.cliFlag, '1', '--step', '1', '--count', '1')
+  args.push(
+    AsteroidSchema.seed.cliFlag,
+    String(sanitizedSettings.seed),
+    '--step',
+    '1',
+    '--count',
+    '1'
+  )
 
   return `npm run auto-generate-asteroids -- ${args.join(' ')}`
 }

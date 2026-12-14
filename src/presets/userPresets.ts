@@ -8,6 +8,7 @@ import type { StarPreset } from './Stars'
 export const PLANETOID_PRESETS_STORAGE_KEY = 'planetoid-view-presets-v1'
 export const GAS_GIANT_PRESETS_STORAGE_KEY = 'gas-giant-view-presets-v1'
 export const STAR_PRESETS_STORAGE_KEY = 'star-view-presets-v1'
+export const ASTEROID_PRESETS_STORAGE_KEY = 'asteroid-view-presets-v1'
 
 type RawPreset = {
   id: string

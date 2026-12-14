@@ -1,4 +1,5 @@
 import js from '@eslint/js'
+import babelParser from '@babel/eslint-parser'
 import svelte from 'eslint-plugin-svelte'
 import globals from 'globals'
 import svelteConfig from './svelte.config.js'
@@ -18,12 +19,32 @@ export default [
     },
   },
   {
-    files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: babelParser,
+      parserOptions: {
+        requireConfigFile: false,
+        babelOptions: { parserOpts: { plugins: ['typescript'] } },
+      },
+    },
+  },
+  {
+    files: ['**/*.svelte'],
     languageOptions: {
       parserOptions: {
-        extraFileExtensions: ['.svelte'], // Add support for additional file extensions, such as .svelte
-        svelteConfig,
+        parser: '@babel/eslint-parser',
+        requireConfigFile: false,
+        babelOptions: { parserOpts: { plugins: ['typescript'] } },
+        svelteConfig: { compilerOptions: svelteConfig.compilerOptions },
       },
+    },
+  },
+  {
+    files: ['**/*.ts', '**/*.svelte'],
+    rules: {
+      // The core rules do not understand TypeScript's type namespace.
+      'no-undef': 'off',
+      'no-unused-vars': 'off',
     },
   },
   {

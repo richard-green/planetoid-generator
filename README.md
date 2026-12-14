@@ -16,12 +16,19 @@ https://rdgreen.dev/planetoids/
 - Asteroid generator (`#/asteroids`): angular fractured or heavily cratered rock bodies, including
   fused multi-lobe contact binaries, with a hard sun and self-shadowing, textured with seamless 3D
   procedural detail (no UV maps)
+- Asteroids rotate around their volume centre, assuming uniform density.
+- Asteroid gravel adds patchy, randomly scattered angular fragments; amount, coverage, grain
+  size, and settling are adjustable. Settling favours large crater bowls and flatter surfaces
+  relative to the asteroid's centre; set it to zero for the original distribution. It is a
+  shading effect, not displaced geometry.
 - Tunable controls for color, geometry, craters, ridges, rifts, volcanoes, and material properties
 - Crater rims use seeded spatial erosion for irregular edges without repeating lobes; age and sharpness control how worn they appear.
 - Optional polar ice caps with coverage, seeded edge breakup, editable palette stops, and tint controls
 - Patchy snow fringes beyond the ice boundary, with snow extent and coverage controls
 - Multiple view modes for output workflows (including texture and normal views)
 - Presets and seed-based generation for repeatable results
+- The asteroid preset manager includes built-in examples and lets you save presets in your browser,
+  apply or delete them, and export saved presets as JSON or CLI commands.
 - Gas giant (with rings) and star generators alongside planetoids
 - Solar system bodies have repeatable seeded axial tilts between 0 and 30 degrees.
   Auto-rotate spins the Sun and planets around their tilted axes without moving their orbits;

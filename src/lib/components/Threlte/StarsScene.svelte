@@ -9,6 +9,7 @@
   import { DefaultValues, type StarPaletteName, type StarSettings } from './Star/StarSettings'
   import type { TextureSize } from '../../types/textureSize'
 
+  // eslint-disable-next-line no-import-assign -- This is a type re-export, not an assignment.
   export type { StarPaletteName } from './Star/StarSettings'
 
   type Props = {

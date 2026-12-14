@@ -155,6 +155,7 @@
   )
   let disposableGeometry: BufferGeometry = initialGeometry
   let massCentre = $state(new Vector3())
+  // eslint-disable-next-line no-useless-assignment -- Read by the reactive atmosphere radius.
   let meanRadius = $state(2)
 
   const { renderer } = useThrelte()
@@ -300,6 +301,7 @@
   }
 
   function buildNormalWeldGroups(sourcePositions: Float32Array) {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Local accumulator, not reactive state.
     const groups = new Map<string, number[]>()
 
     for (let i = 0; i < sourcePositions.length; i += 3) {

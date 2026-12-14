@@ -5,6 +5,9 @@
   import ColorPicker from '../lib/components/Controls/ColorPicker.svelte'
   import PaletteControl from '../lib/components/Controls/PaletteControl.svelte'
   import NumberInput from '../lib/components/Controls/NumberInput.svelte'
+  import PresetManager, {
+    type PresetListItem,
+  } from '../lib/components/Controls/PresetManager.svelte'
   import {
     AsteroidPaletteNames,
     AsteroidPalettePreviews,
@@ -23,6 +26,7 @@
     buildAsteroidCliCommand,
     DefaultAsteroidSceneValues,
     DefaultAsteroidValues,
+    sanitizeAsteroidPresetSettings,
     sanitizeAsteroidSceneSettings,
     sanitizeAsteroidSettings,
     type AsteroidRangeKey,
@@ -34,6 +38,9 @@
   import { registerSettingsAutomation } from '../lib/automation'
   import type { CameraView } from '../lib/utils/cameraView'
   import { fileTimestamp as getTimestamp } from '../lib/utils/fileTimestamp'
+  import { downloadPresetJson } from '../lib/utils/downloadJson'
+  import { BUILTIN_ASTEROID_PRESETS, type AsteroidPreset } from '../presets/Asteroids'
+  import { ASTEROID_PRESETS_STORAGE_KEY } from '../presets/userPresets'
   import {
     reportMissingSettingControls,
     settingControlId as controlId,
@@ -142,6 +149,10 @@
   }
   let presetsMenuOpen = $state(false)
   let presetsMenuElement: HTMLDetailsElement | undefined = $state(undefined)
+  let presetsManagerOpen = $state(false)
+  let presetsHydrated = $state(false)
+  let presetsHydrationFailed = $state(false)
+  let userPresets = $state<AsteroidPreset[]>([])
 
   function numberControlValue(control: AsteroidRangeKey): number {
     if (control in SceneSchema) return sceneSettings[control as keyof SceneSettings]
@@ -162,15 +173,62 @@
     sceneSettings = { ...DefaultAsteroidSceneValues }
   }
 
-  async function copyCliCommand() {
+  function sanitizePresetName(input: unknown): string {
+    return typeof input === 'string' ? input.trim().replace(/\s+/g, ' ').slice(0, 48) : ''
+  }
+
+  function createPresetId(): string {
+    return `asteroid-preset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  }
+
+  function sanitizePreset(input: unknown): AsteroidPreset | null {
+    if (typeof input !== 'object' || input === null) return null
+    const raw = input as Record<string, unknown>
+    const name = sanitizePresetName(raw.name)
+    if (!name) return null
+    const id =
+      typeof raw.id === 'string' && raw.id.trim().length > 0 ? raw.id.trim() : createPresetId()
+    return { id, name, settings: sanitizeAsteroidPresetSettings(raw.settings) }
+  }
+
+  function saveCurrentPreset() {
     presetsMenuOpen = false
-    const command = buildAsteroidCliCommand(asteroid, asteroidScene?.getCameraView(), sceneSettings)
+    if (presetsHydrationFailed) {
+      window.alert('Asteroid presets could not be read from browser storage. No preset was saved.')
+      return
+    }
+    const name = sanitizePresetName(window.prompt('Name this preset:', 'My asteroid preset'))
+    if (!name) return
+    userPresets = [
+      {
+        id: createPresetId(),
+        name,
+        settings: sanitizeAsteroidPresetSettings({ ...asteroid, ...sceneSettings }),
+      },
+      ...userPresets,
+    ]
+  }
+
+  function findPresetById(id: string): AsteroidPreset | undefined {
+    return (
+      BUILTIN_ASTEROID_PRESETS.find((preset) => preset.id === id) ??
+      userPresets.find((preset) => preset.id === id)
+    )
+  }
+
+  async function copyCliCommand(settings: AsteroidSettings, scene: SceneSettings, label = '') {
+    const command = buildAsteroidCliCommand(settings, asteroidScene?.getCameraView(), scene)
     try {
       await navigator.clipboard.writeText(command)
-      window.alert('CLI command copied to clipboard.')
+      window.alert(`CLI command copied${label}.`)
     } catch {
-      window.prompt('Copy this CLI command:', command)
+      window.prompt(`Copy this CLI command${label}:`, command)
     }
+  }
+
+  function copyCurrentCliCommand() {
+    presetsMenuOpen = false
+    void copyCliCommand(asteroid, sceneSettings)
   }
 
   function onWindowPointerDown(event: PointerEvent) {
@@ -196,6 +254,38 @@
 
   $effect(() => {
     if (import.meta.env.DEV) reportMissingSettingControls(schema, 'Asteroid', document)
+  })
+
+  $effect(() => {
+    if (presetsHydrated) return
+    try {
+      const raw = localStorage.getItem(ASTEROID_PRESETS_STORAGE_KEY)
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw)
+        if (!Array.isArray(parsed)) throw new Error('Stored asteroid presets must be an array')
+        userPresets = parsed.flatMap((entry) => {
+          const preset = sanitizePreset(entry)
+          if (preset) return [preset]
+          console.warn('Skipping invalid asteroid preset from localStorage')
+          return []
+        })
+      }
+    } catch (error) {
+      presetsHydrationFailed = true
+      console.warn('Failed to restore asteroid presets from localStorage', error)
+    } finally {
+      presetsHydrated = true
+    }
+  })
+
+  $effect(() => {
+    if (!presetsHydrated || presetsHydrationFailed) return
+    try {
+      localStorage.setItem(ASTEROID_PRESETS_STORAGE_KEY, JSON.stringify(userPresets))
+    } catch (error) {
+      console.warn('Failed to persist asteroid presets to localStorage', error)
+      window.alert('Could not save asteroid presets to browser storage.')
+    }
   })
 
   $effect(() =>
@@ -359,7 +449,26 @@
                 type="button"
                 class="preset-menu-item"
                 role="menuitem"
-                onclick={copyCliCommand}
+                onclick={saveCurrentPreset}
+              >
+                Save a preset
+              </button>
+              <button
+                type="button"
+                class="preset-menu-item"
+                role="menuitem"
+                onclick={() => {
+                  presetsMenuOpen = false
+                  presetsManagerOpen = true
+                }}
+              >
+                Manage presets
+              </button>
+              <button
+                type="button"
+                class="preset-menu-item"
+                role="menuitem"
+                onclick={copyCurrentCliCommand}
               >
                 Copy current as CLI command
               </button>
@@ -474,7 +583,45 @@
   </label>
 {/snippet}
 
+{#if presetsManagerOpen}
+  <PresetManager
+    title="Manage Asteroid Presets"
+    builtInPresets={BUILTIN_ASTEROID_PRESETS}
+    {userPresets}
+    onClose={() => (presetsManagerOpen = false)}
+    onApplyPreset={(entry: PresetListItem) => {
+      const preset = findPresetById(entry.id)
+      if (!preset) return
+      asteroid = sanitizeAsteroidSettings(preset.settings)
+      sceneSettings = sanitizeAsteroidSceneSettings(preset.settings)
+      presetsManagerOpen = false
+    }}
+    onExportPreset={(entry: PresetListItem) => {
+      const preset = findPresetById(entry.id)
+      if (preset) {
+        void copyCliCommand(preset.settings, preset.settings, ` for preset: ${preset.name}`)
+      }
+    }}
+    onExportUserPresetJson={(entry: PresetListItem) => {
+      const preset = userPresets.find((candidate) => candidate.id === entry.id)
+      if (preset) {
+        downloadPresetJson('asteroid', {
+          ...preset,
+          settings: sanitizeAsteroidPresetSettings(preset.settings),
+        })
+      }
+    }}
+    onDeleteUserPreset={(entry: PresetListItem) => {
+      userPresets = userPresets.filter((preset) => preset.id !== entry.id)
+    }}
+  />
+{/if}
+
 <style>
+  .canvas-shell {
+    background: #000;
+  }
+
   .stats-overlay {
     position: absolute;
     left: 0.6rem;

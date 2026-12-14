@@ -1,5 +1,6 @@
-import { BufferGeometry, IcosahedronGeometry, Vector3 } from 'three'
+import { BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, Vector3 } from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { volumeCentroid } from '../../../utils/geometry'
 import { clamp, createRandom } from '../../../utils/math'
 
 export type AsteroidGeometryOptions = {
@@ -24,8 +25,10 @@ export type AsteroidGeometryOptions = {
 
 export type AsteroidGeometryResult = {
   geometry: BufferGeometry
-  /** Distance from the (centred) origin to the farthest vertex. */
+  /** Distance from the centre of mass to the farthest vertex. */
   boundingRadius: number
+  /** Volume centroid in the geometry's local coordinates, assuming uniform density. */
+  centreOfMass: Vector3
   /**
    * The point every surface ray starts from: the displacement is radial about it, so each direction
    * from here crosses the surface exactly once. Baked cube maps are indexed by that direction.
@@ -237,13 +240,6 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
   const semiB = midRaw * scale
   const semiC = shortRaw * scale
 
-  const ellipsoidRadius = (direction: Vector3) => {
-    const a = direction.dot(axisA) / semiA
-    const b = direction.dot(axisB) / semiB
-    const c = direction.dot(axisC) / semiC
-    return 1 / Math.sqrt(a * a + b * b + c * c)
-  }
-
   // Lobes draw from their own generator so a single lobe reproduces the pre-lobe shapes exactly.
   const lobeCount = clamp(Math.round(options.lobeCount), 1, 4)
   const lobeRandom = createRandom(Math.round(options.seed) * 104729 + 977)
@@ -341,6 +337,7 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
   raw.dispose()
 
   const position = geometry.attributes.position
+  const craterBowls = new Float32Array(position.count)
   const direction = new Vector3()
 
   for (let index = 0; index < position.count; index++) {
@@ -378,7 +375,11 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
       const cosine = direction.dot(crater.direction)
       if (cosine < crater.cosLimit) continue
       const t = Math.acos(Math.min(1, cosine)) / crater.radius
-      if (t < 1) radius -= crater.depth * (1 - t * t)
+      if (t < 1) {
+        const bowl = 1 - t * t
+        radius -= crater.depth * bowl
+        craterBowls[index] = Math.max(craterBowls[index], bowl * clamp(options.craterDepth, 0, 1))
+      }
       const rim = (t - 1.05) / 0.22
       radius += crater.depth * 0.25 * Math.exp(-rim * rim)
     }
@@ -386,6 +387,7 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
     position.setXYZ(index, direction.x * radius, direction.y * radius, direction.z * radius)
   }
 
+  geometry.setAttribute('astCraterBowl', new Float32BufferAttribute(craterBowls, 1))
   geometry.computeBoundingBox()
   const centre = geometry.boundingBox!.getCenter(new Vector3())
   geometry.translate(-centre.x, -centre.y, -centre.z)
@@ -404,9 +406,23 @@ export function createAsteroidGeometry(options: AsteroidGeometryOptions): Astero
   geometry.scale(normalise, normalise, normalise)
   geometry.computeBoundingSphere()
 
+  const centreOfMass = volumeCentroid(geometry)
+  let massBoundingRadius = 0
+  for (let index = 0; index < position.count; index++) {
+    massBoundingRadius = Math.max(
+      massBoundingRadius,
+      Math.hypot(
+        position.getX(index) - centreOfMass.x,
+        position.getY(index) - centreOfMass.y,
+        position.getZ(index) - centreOfMass.z
+      )
+    )
+  }
+
   return {
     geometry,
-    boundingRadius: TARGET_RADIUS,
+    boundingRadius: massBoundingRadius,
+    centreOfMass,
     starCentre: centre.clone().multiplyScalar(-normalise),
     layerAxis,
     noiseOffset,

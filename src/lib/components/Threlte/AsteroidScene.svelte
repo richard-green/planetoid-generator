@@ -3,7 +3,6 @@
   import { OrbitControls } from '@threlte/extras'
   import {
     Camera,
-    Color,
     Group,
     MathUtils,
     Object3D,
@@ -245,7 +244,7 @@
     return () => cancelAnimationFrame(frame)
   })
 
-  scene.background = new Color('#000000')
+  scene.background = null
   onDestroy(() => {
     scene.background = null
     dpr.set(1)

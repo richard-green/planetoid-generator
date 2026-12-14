@@ -44,6 +44,7 @@ export type AsteroidRuntimeUniforms = {
   uGravel: IUniform<number>
   uGravelCover: IUniform<number>
   uGravelSize: IUniform<number>
+  uGravelSettling: IUniform<number>
 }
 
 export function createBakeUniforms(): AsteroidBakeUniforms {
@@ -83,6 +84,7 @@ export function createRuntimeUniforms(): AsteroidRuntimeUniforms {
     uGravel: { value: 0.5 },
     uGravelCover: { value: 0.4 },
     uGravelSize: { value: 1 },
+    uGravelSettling: { value: 1 },
   }
 }
 
@@ -354,38 +356,44 @@ const runtimeUniformsGlsl = /* glsl */ `
   uniform float uGravel;
   uniform float uGravelCover;
   uniform float uGravelSize;
+  uniform float uGravelSettling;
   uniform mat3 normalMatrix;
   varying vec3 vAstPos;
   varying vec3 vAstNormal;
+  varying float vAstCraterBowl;
 
   ${noiseGlsl}
 
-  // Non-overlapping rounded pebbles, one per jittered cell; the tallest nearby one wins. Because
-  // each pebble is a sphere cap its slope is exact, so no finite differences are needed and the
-  // granule size is not tied to the baked texture's resolution. 'slope' is the height gradient
-  // (dimensionless), 'tone' the winning pebble's own brightness, and the return value its height.
+  // Randomly oriented, faceted fragments, scattered throughout neighbouring cells.
   float astPebbles(vec3 q, float salt, out vec3 slope, out float tone) {
-    vec3 base = floor(q - 0.5);
+    vec3 base = floor(q);
     float best = 0.0;
     slope = vec3(0.0);
     tone = 0.5;
-    for (int ix = 0; ix < 2; ix++) {
-      for (int iy = 0; iy < 2; iy++) {
-        for (int iz = 0; iz < 2; iz++) {
+    for (int ix = -1; ix <= 1; ix++) {
+      for (int iy = -1; iy <= 1; iy++) {
+        for (int iz = -1; iz <= 1; iz++) {
           vec3 cell = base + vec3(float(ix), float(iy), float(iz));
           vec3 hash = astHash33(cell + salt);
-          vec3 centre = cell + 0.5 + (hash.yzx - 0.5) * 0.6;
-          float radius = 0.4 + 0.3 * hash.z;
-          vec3 offset = q - centre;
-          float reach = length(offset);
-          float d = reach / radius;
-          if (d < 0.95) {
-            float cap = sqrt(1.0 - d * d);
-            if (cap * radius > best) {
-              best = cap * radius;
-              tone = hash.x;
-              slope = -0.75 * d / cap * offset / max(reach, 0.0001);
-            }
+          if (hash.x < 0.12) continue;
+          vec3 extra = astHash33(cell + salt + 43.7);
+          vec3 offset = q - cell - extra;
+          float radius = mix(0.28, 0.55, hash.y * hash.y);
+          if (dot(offset, offset) > radius * radius * 1.54) continue;
+          vec3 axis = normalize(hash * 2.0 - 1.0 + vec3(0.001));
+          vec3 helper = abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+          vec3 side = normalize(cross(axis, helper));
+          vec3 up = cross(axis, side);
+          vec3 local = vec3(dot(offset, axis), dot(offset, side), dot(offset, up));
+          vec3 weights = vec3(1.0, mix(1.0, 1.6, extra.x), mix(1.0, 1.6, extra.y));
+          vec3 scaled = local * weights;
+          float distance = mix(length(scaled), dot(abs(scaled), vec3(0.65)), 0.55);
+          float height = max(radius - distance, 0.0) * mix(0.45, 0.9, extra.z);
+          if (height > best) {
+            best = height;
+            tone = hash.z;
+            vec3 gradient = mix(scaled / max(length(scaled), 0.0001), sign(scaled) * 0.65, 0.55) * weights;
+            slope = -(axis * gradient.x + side * gradient.y + up * gradient.z) * mix(0.45, 0.9, extra.z);
           }
         }
       }
@@ -419,15 +427,18 @@ const runtimeAlbedoGlsl = /* glsl */ `
   // Gravel: patchy granules shaded per pixel. Each octave fades out as its pebbles shrink toward
   // the pixel footprint, so distant or small-scale gravel dissolves instead of shimmering.
   vec3 astGravelSlope = vec3(0.0);
-  if (uGravel > 0.001) {
+  if (uGravel > 0.001 && uGravelCover > 0.0) {
     float astFootprint = length(fwidth(vAstPos));
-    float astFreqA = 26.0 / uGravelSize;
+    float astFreqA = 48.0 / uGravelSize;
     float astFreqB = astFreqA * 2.3;
     float astFadeA = 1.0 - smoothstep(0.3, 0.7, astFootprint * astFreqA);
     float astFadeB = 1.0 - smoothstep(0.3, 0.7, astFootprint * astFreqB);
     float astPatchNoise = astNoise(vAstPos * 1.4 + uHueOffset * 0.7) * 0.6 + astNoise(vAstPos * 3.3 + 12.0) * 0.4;
-    float astThreshold = 1.0 - uGravelCover;
-    float astGravelMask = smoothstep(astThreshold - 0.14, astThreshold + 0.14, astPatchNoise * 0.5 + 0.5) * uGravel;
+    float astFlatness = smoothstep(0.78, 0.98, dot(normalize(vAstNormal), normalize(vAstPos - uStarCentre)));
+    float astThreshold = 1.0 - uGravelCover - (0.35 * astFlatness + 0.45 * vAstCraterBowl) * uGravelSettling;
+    float astSlopeRetention = pow(0.05 + 0.95 * astFlatness, max(1.0, uGravelSettling));
+    float astRetention = mix(1.0, astSlopeRetention, min(uGravelSettling, 1.0));
+    float astGravelMask = smoothstep(astThreshold - 0.14, astThreshold + 0.14, astPatchNoise * 0.5 + 0.5) * uGravel * astRetention;
 
     vec3 astSlopeA;
     vec3 astSlopeB;
@@ -439,9 +450,10 @@ const runtimeAlbedoGlsl = /* glsl */ `
     vec3 astRadial = normalize(vAstNormal);
     astGravelSlope -= astRadial * dot(astGravelSlope, astRadial);
 
-    float astGaps = 1.0 - smoothstep(0.0, 0.12, max(astHeightA * astFadeA, astHeightB * astFadeB));
-    float astTone = mix(astToneA, astToneB, astFadeB * 0.5);
-    astAlbedo *= 1.0 + astGravelMask * (0.55 * (astTone - 0.5) - 0.3 * astGaps) * max(astFadeA, astFadeB);
+    float astStoneA = smoothstep(0.0, 0.035, astHeightA) * astFadeA;
+    float astStoneB = smoothstep(0.0, 0.035, astHeightB) * astFadeB;
+    float astStoneTone = (astToneA - 0.25) * astStoneA + (astToneB - 0.25) * astStoneB * 0.6;
+    astAlbedo *= 1.0 + astGravelMask * 0.6 * astStoneTone;
   }
 
   vec3 astRatio = astColor / max(dot(astColor, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
@@ -463,11 +475,11 @@ export function configureAsteroidShader(
   shader.vertexShader = shader.vertexShader
     .replace(
       '#include <common>',
-      '#include <common>\nvarying vec3 vAstPos;\nvarying vec3 vAstNormal;'
+      '#include <common>\nattribute float astCraterBowl;\nvarying float vAstCraterBowl;\nvarying vec3 vAstPos;\nvarying vec3 vAstNormal;'
     )
     .replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\nvAstPos = position;\nvAstNormal = normal;'
+      '#include <begin_vertex>\nvAstPos = position;\nvAstNormal = normal;\nvAstCraterBowl = astCraterBowl;'
     )
 
   shader.fragmentShader = shader.fragmentShader

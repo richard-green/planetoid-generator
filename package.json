@@ -7,7 +7,7 @@
     "build": "npm run typecheck:node && npm run typecheck:app && vite build",
     "typecheck:node": "tsc -p tsconfig.node.json",
     "typecheck:app": "tsc -p tsconfig.app.json --noEmit",
-    "test": "tsx --test scripts/*.test.ts",
+    "test": "tsx --test tests/*.test.ts",
     "preview": "vite preview",
     "auto-generate-planetoids": "tsx scripts/auto-generate-planetoids.ts",
     "auto-generate-asteroids": "tsx scripts/auto-generate-asteroids.ts",
@@ -19,6 +19,8 @@
     "upgrade": "npx npm-check-updates -u && npm install"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.7",
+    "@babel/eslint-parser": "^8.1.7",
     "@eslint/js": "^10.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.0",
     "@tsconfig/svelte": "^5.0.8",
