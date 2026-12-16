@@ -13,6 +13,7 @@ export const PlanetoidPaletteNames = [
   'emberFaults',
   'verdigrisOre',
   'amethystShard',
+  'dune',
 ] as const
 
 export type PlanetoidPaletteName = (typeof PlanetoidPaletteNames)[number]
@@ -196,5 +197,17 @@ export const PlanetoidPalettes: Record<PlanetoidPaletteName, Palette> = {
     { r: 166, g: 126, b: 184 },
     { r: 114, g: 96, b: 146 },
     { r: 204, g: 167, b: 214 },
+  ],
+  // Spice-desert sands: golden and ochre dominate, pale dust on top, dark rock at the low end.
+  dune: [
+    { r: 52, g: 32, b: 20, position: 0 },
+    { r: 104, g: 62, b: 32, position: 0.1 },
+    { r: 168, g: 100, b: 46, position: 0.25 },
+    { r: 200, g: 136, b: 58, position: 0.4 },
+    { r: 222, g: 156, b: 72, position: 0.52 },
+    { r: 234, g: 180, b: 96, position: 0.64 },
+    { r: 208, g: 142, b: 62, position: 0.78 },
+    { r: 238, g: 196, b: 118, position: 0.9 },
+    { r: 246, g: 214, b: 150, position: 1 },
   ],
 }

@@ -24,6 +24,8 @@ export const weatheredRockPreset: PlanetoidPreset = {
       gravel: 0.5,
       flecks: 0.25,
       mottling: 0.35,
+      dunes: 0,
+      wisps: 0,
     },
     surfaceDetailScale: 2.5,
     surfaceDetailStrength: 1,

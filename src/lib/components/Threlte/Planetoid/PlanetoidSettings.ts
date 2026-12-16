@@ -73,6 +73,8 @@ export const SurfaceDetailLayerNames = [
   'gravel',
   'flecks',
   'mottling',
+  'dunes',
+  'wisps',
 ] as const
 export type SurfaceDetailLayer = (typeof SurfaceDetailLayerNames)[number]
 export type SurfaceDetailWeights = Record<SurfaceDetailLayer, number>
@@ -87,6 +89,8 @@ export const SurfaceDetailLayerLabels: Record<SurfaceDetailLayer, string> = {
   gravel: 'Gravel',
   flecks: 'Mineral flecks',
   mottling: 'Mottling',
+  dunes: 'Dunes',
+  wisps: 'Sand wisps',
 }
 
 export type PlanetoidSettings = {
@@ -261,6 +265,8 @@ export const DefaultValues: PlanetoidSettings = {
     gravel: 0.3,
     flecks: 0.2,
     mottling: 0.3,
+    dunes: 0,
+    wisps: 0,
   },
   surfaceDetailSizes: {
     rugged: 1,
@@ -271,6 +277,8 @@ export const DefaultValues: PlanetoidSettings = {
     gravel: 1,
     flecks: 1,
     mottling: 1,
+    dunes: 1,
+    wisps: 1,
   },
   surfaceDetailScale: 2,
   surfaceDetailStrength: 1,

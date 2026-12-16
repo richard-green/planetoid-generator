@@ -7,8 +7,8 @@ import {
 /** Array order of the weights and sizes; must match PlanetoidSettings.SurfaceDetailLayerNames. */
 export const surfaceDetailUniformsGlsl = /* glsl */ `
   uniform int uEnableSurfaceDetail;
-  uniform float uSurfaceDetailWeights[8];
-  uniform float uSurfaceDetailSizes[8];
+  uniform float uSurfaceDetailWeights[10];
+  uniform float uSurfaceDetailSizes[10];
   uniform float uSurfaceDetailScale;
   uniform float uSurfaceDetailStrength;
   uniform float uSurfaceDetailAlbedo;
@@ -31,6 +31,14 @@ export const surfaceDetailGlsl = /* glsl */ `
 
   float surfaceDetailSize(int index) {
     return clamp(uSurfaceDetailSizes[index], 0.25, 4.0);
+  }
+
+  // Seeded wind direction shared by the dune and sand-wisp layers so streaks run along the wind
+  // and dune crests lie across it.
+  vec3 surfaceWindAxis(float salt) {
+    return normalize(
+      astHash33(vec3(uSeed.x + salt, uSeed.y + salt * 0.37, uSeed.z + salt * 0.71)) * 2.0 - 1.0 + 1e-3
+    );
   }
 
   // Irregular impact craters on a jittered 3D cell grid. The outline is stretched along a random
@@ -99,7 +107,12 @@ export const surfaceDetailGlsl = /* glsl */ `
     float wGravel = clamp(uSurfaceDetailWeights[5], 0.0, 1.0);
     float wFlecks = clamp(uSurfaceDetailWeights[6], 0.0, 1.0);
     float wMottling = clamp(uSurfaceDetailWeights[7], 0.0, 1.0);
-    if (wRugged + wStrata + wCracks + wCraterlets + wBoulders + wGravel + wFlecks + wMottling < 0.001) {
+    float wDunes = clamp(uSurfaceDetailWeights[8], 0.0, 1.0);
+    float wWisps = clamp(uSurfaceDetailWeights[9], 0.0, 1.0);
+    if (
+      wRugged + wStrata + wCracks + wCraterlets + wBoulders + wGravel + wFlecks + wMottling +
+        wDunes + wWisps < 0.001
+    ) {
       return vec2(0.0);
     }
 
@@ -207,7 +220,7 @@ export const surfaceDetailGlsl = /* glsl */ `
       albedo += 0.18 * rim - 0.07 * floorTone;
     }
 
-    // Boulder domes and small pits.
+    // Boulder domes at three scales. Bowl-shaped features belong to the Craterlets layer.
     if (wBoulders > 0.001) {
       float size = surfaceDetailSize(4);
       vec3 q = p / size;
@@ -219,9 +232,9 @@ export const surfaceDetailGlsl = /* glsl */ `
       float fadeB = 1.0 - smoothstep(0.15, 0.4, qn * 7.7);
       float fadeC = 1.0 - smoothstep(0.15, 0.4, qn * 9.3);
       float boulders = astCellField(q * 3.4, 0.5 * wBoulders, 61.0, 0.0, rimA) / 3.4 * fadeA
-        + astCellField(q * 7.7, 0.5 * wBoulders, 73.0, 0.0, rimB) / 7.7 * fadeB;
-      float pits = astCellField(q * 9.3, 0.4 * wBoulders, 89.0, 1.0, rimC) / 9.3 * fadeC;
-      height += (boulders * 1.2 + pits) * size;
+        + astCellField(q * 7.7, 0.5 * wBoulders, 73.0, 0.0, rimB) / 7.7 * fadeB
+        + astCellField(q * 9.3, 0.4 * wBoulders, 89.0, 0.0, rimC) / 9.3 * fadeC * 0.8;
+      height += boulders * 1.2 * size;
     }
 
     // Patchy gravel: faceted pebbles at two sizes. Each octave fades as it nears the texel size.
@@ -247,6 +260,58 @@ export const surfaceDetailGlsl = /* glsl */ `
       albedo += mask * 0.6 * ((toneA - 0.25) * stoneA + (toneB - 0.25) * stoneB * 0.6);
     }
 
+    // Dune fields: crescentic crests with a gentle windward slope and a steep lee face. Two seeded
+    // wind axes are blended by region, the crest lines meander with noise, and every crest has its
+    // own height. Sand sheets (sandMask) hold the dunes and leave exposed rock between them.
+    if (wDunes > 0.001) {
+      float size = surfaceDetailSize(8);
+      vec3 q = p / size;
+      float qn = pn / size;
+      vec3 axisA = surfaceWindAxis(13.7);
+      vec3 axisB = surfaceWindAxis(29.1);
+      float region = smoothstep(-0.2, 0.2, astNoise(q * 0.4 + 61.0));
+      float sandMask = smoothstep(-0.6, 0.0, astNoise(q * 0.55 + 83.0) + 0.25 * astNoise(q * 1.3 + 5.0));
+
+      vec3 warp = vec3(astNoise(q * 1.1 + 3.3), astNoise(q * 1.1 + 9.1), astNoise(q * 1.1 + 1.7));
+      float meander = astNoise(q * 0.9 + 17.0) * 0.9 + astFbm(q * 0.8 + warp * 0.3, qn * 0.8) * 0.5
+        + astNoise(q * 3.0 + 9.0) * 0.14;
+      float frequency = 4.5 * max(uSurfaceDetailScale, 0.05) / size;
+      float phaseA = dot(spherePos, axisA) * frequency + meander * 1.2;
+      float phaseB = dot(spherePos, axisB) * frequency + meander * 1.2;
+      float phase = mix(phaseA, phaseB, region);
+
+      float crest = fract(phase);
+      float duneProfile = pow(crest, 1.4) * (1.0 - smoothstep(0.74, 1.0, crest));
+      float crestAmplitude = mix(0.55, 1.0, astHash31(vec3(floor(phase), 5.5, 1.1)))
+        * (0.6 + 0.4 * astNoise(q * 2.6 + 40.0))
+        * mix(0.12, 1.0, smoothstep(-0.25, 0.4, astNoise(q * 0.7 + 120.0)));
+      float duneFade = 1.0 - smoothstep(0.2, 0.45, pix * frequency);
+      float duneMask = wDunes * sandMask * duneFade;
+
+      // A second, finer set of dunes rides on the big ones, drifting out of step with them.
+      float finePhase = phase * 2.3 + astNoise(q * 4.0 + 31.0) * 0.6;
+      float fineCrest = fract(finePhase);
+      float fineProfile = pow(fineCrest, 1.4) * (1.0 - smoothstep(0.74, 1.0, fineCrest));
+      float fineFade = 1.0 - smoothstep(0.2, 0.45, pix * frequency * 2.3);
+
+      // Fine wind ripples ride on the dune surface along the same direction.
+      float ripplePhase = phase * 9.0 + astNoise(q * 6.0 + 23.0) * 1.5;
+      float ripple = fract(ripplePhase);
+      float rippleFade = 1.0 - smoothstep(0.2, 0.45, pix * frequency * 9.0);
+      float rippleProfile = ripple * (1.0 - smoothstep(0.8, 1.0, ripple));
+
+      height += (duneProfile * crestAmplitude * 0.22 + fineProfile * fineFade * 0.07
+        + rippleProfile * rippleFade * 0.022) * size * wDunes * sandMask * duneFade;
+      float leeFace = smoothstep(0.72, 0.84, crest) * (1.0 - smoothstep(0.95, 1.0, crest));
+      // Where the sand thins, bare dark rock shows through with its own ridged relief.
+      float bareRock = 1.0 - sandMask;
+      float rockRelief = astRidged(q * 2.4 + 7.0, qn * 2.4) * 0.14 + astFbm(q * 5.0 + 3.0, qn * 5.0) * 0.04;
+      height += rockRelief * size * wDunes * bareRock;
+      albedo += duneMask * (0.2 * smoothstep(0.4, 0.74, crest) - 0.12 * leeFace
+          + 0.06 * rippleProfile * rippleFade)
+        + wDunes * (0.08 * sandMask - 0.4 * bareRock);
+    }
+
     height *= 1.0 - 0.45 * patchMask;
     craterHeight *= 1.0 - 0.45 * patchMask;
 
@@ -268,6 +333,23 @@ export const surfaceDetailGlsl = /* glsl */ `
       float qn = pn / size;
       float mottle = astFbm(q * 0.6 + 77.0, qn * 0.6) * 0.6 + astNoise(q * 0.2 + 41.0) * 0.4;
       albedo += wMottling * 0.55 * mottle;
+    }
+
+    // Wispy sand streaks: noise stretched along the wind direction, in regional patches. Colour
+    // only, so they also work over smooth sand.
+    if (wWisps > 0.001) {
+      float size = surfaceDetailSize(9);
+      vec3 q = p / size;
+      float qn = pn / size;
+      vec3 wind = surfaceWindAxis(13.7);
+      vec3 base = q * 0.9;
+      vec3 alongWind = wind * dot(base, wind);
+      vec3 curl = vec3(astNoise(q * 0.8 + 5.0), astNoise(q * 0.8 + 15.0), astNoise(q * 0.8 + 25.0));
+      vec3 streakDomain = (alongWind * 0.1 + (base - alongWind)) * 6.0 + curl * 0.9 + vec3(31.0, 7.0, 19.0);
+      float streak = astFbm(streakDomain, qn * 5.4);
+      float fineStreak = astFbm(streakDomain * 2.6 + 11.0, qn * 14.0);
+      float wispMask = smoothstep(-0.15, 0.4, astNoise(q * 0.7 + 101.0));
+      albedo += wWisps * wispMask * (0.65 * streak + 0.22 * fineStreak);
     }
 
     // Cavities darken and raised areas stay bright, so colour follows the relief. Craterlets have

@@ -1,3 +1,4 @@
+import { arrakisPreset } from './arrakisPreset'
 import { iceworldPreset } from './iceworldPreset'
 import { ioPreset } from './ioPreset'
 import { marsPreset } from './marsPreset'
@@ -23,5 +24,6 @@ export const BUILTIN_PRESETS = [
   metallicCratersPreset,
   mineralAsteroidPreset,
   weatheredRockPreset,
+  arrakisPreset,
   potatoPreset,
 ]

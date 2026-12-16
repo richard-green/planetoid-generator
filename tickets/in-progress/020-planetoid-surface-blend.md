@@ -87,6 +87,18 @@ softness). Craterlet relief is shaded separately from the shared cavity term wit
 (-0.08 / +0.05) and smaller rim and floor albedo, so the global Detail colour setting is unchanged for the
 other layers. Not rendered yet.
 
+Boulder layer fix (user report: some boulders rendered as craters): the layer still carried the
+asteroid's bowl-shaped "pits" (an `astCellField` call with `isCrater` set). They are removed and replaced
+by a third, smaller scale of boulder domes, so Boulders contains only domes. Not rendered yet.
+
+Arrakis desert preset (user request): two new layers, `dunes` and `wisps` (Sand wisps), and a `dune`
+palette. Dunes use a seeded wind axis (two axes blended by region) with meandering crest lines, a gentle
+windward slope and steep lee face per crest, per-crest heights, a finer second dune set and wind ripples
+on top; sandMask thins the sand into bare dark ridged rock. Sand wisps are colour-only streaks stretched
+along the wind. New built-in preset "Arrakis (desert)". Iterated through eight renders (1024 textures,
+one browser at a time): dunes initially read as contour lines (too dense and regular), then were
+re-scaled, given meander, regional strength and bare-rock gaps. Renders deleted afterwards.
+
 Context loss at 4096 textures (reported 2026-12-16): `context-lost` x3 then "Error creating WebGL
 context" with surface detail, ice caps, clouds and atmosphere on. Cause is a single full-screen draw
 of an 8192x4096 texture running past the OS GPU watchdog (~2 s on Windows). `renderTexture` in
