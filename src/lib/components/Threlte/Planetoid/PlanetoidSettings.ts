@@ -62,12 +62,40 @@ const LegacyDustCloudStyleNames = Object.keys(LegacyDustCloudStyleMapping) as Ar
 
 export type PlanetoidPresetExcludedKey = 'seed' | 'normalTextureSize' | 'colorTextureSize'
 
+// Asteroid-style surface detail layers; each weight is that layer's strength and each size scales
+// that layer's feature size (1 = default, larger = bigger features).
+export const SurfaceDetailLayerNames = [
+  'rugged',
+  'strata',
+  'cracks',
+  'craterlets',
+  'boulders',
+  'gravel',
+  'flecks',
+  'mottling',
+] as const
+export type SurfaceDetailLayer = (typeof SurfaceDetailLayerNames)[number]
+export type SurfaceDetailWeights = Record<SurfaceDetailLayer, number>
+export type SurfaceDetailSizes = Record<SurfaceDetailLayer, number>
+export const SurfaceDetailSizeRange = { min: 0.25, max: 4 } as const
+export const SurfaceDetailLayerLabels: Record<SurfaceDetailLayer, string> = {
+  rugged: 'Rugged',
+  strata: 'Strata',
+  cracks: 'Cracks',
+  craterlets: 'Craterlets',
+  boulders: 'Boulders',
+  gravel: 'Gravel',
+  flecks: 'Mineral flecks',
+  mottling: 'Mottling',
+}
+
 export type PlanetoidSettings = {
   enableCraters: boolean
   enableRidges: boolean
   enableRifts: boolean
   enableVolcanoes: boolean
   enableDustClouds: boolean
+  enableSurfaceDetail: boolean
   enableAtmosphere: boolean
   enableIceCaps: boolean
   iceCapCoverage: number
@@ -102,6 +130,12 @@ export type PlanetoidSettings = {
   dustCloudStormCount: number
   dustCloudStormSize: number
   dustCloudNormalStrength: number
+  surfaceDetailWeights: SurfaceDetailWeights
+  surfaceDetailSizes: SurfaceDetailSizes
+  surfaceDetailScale: number
+  surfaceDetailStrength: number
+  surfaceDetailAlbedo: number
+  surfaceDetailStrata: number
   atmospherePalette: AtmospherePaletteName
   atmosphereIntensity: number
   atmosphereThickness: number
@@ -158,6 +192,7 @@ export const PlanetoidSections = [
   'textureResolution',
   'material',
   'iceCaps',
+  'surfaceDetail',
   'dustClouds',
   'atmosphere',
   'craters',
@@ -178,6 +213,7 @@ export const DefaultValues: PlanetoidSettings = {
   enableVolcanoes: false,
   enableAtmosphere: false,
   enableDustClouds: false,
+  enableSurfaceDetail: false,
   enableIceCaps: false,
   iceCapCoverage: 0.18,
   iceCapEdgeNoise: 0.5,
@@ -216,6 +252,30 @@ export const DefaultValues: PlanetoidSettings = {
   dustCloudStormCount: 3,
   dustCloudStormSize: 1,
   dustCloudNormalStrength: 1.2,
+  surfaceDetailWeights: {
+    rugged: 0.6,
+    strata: 0.2,
+    cracks: 0.4,
+    craterlets: 0.5,
+    boulders: 0.3,
+    gravel: 0.3,
+    flecks: 0.2,
+    mottling: 0.3,
+  },
+  surfaceDetailSizes: {
+    rugged: 1,
+    strata: 1,
+    cracks: 1,
+    craterlets: 1,
+    boulders: 1,
+    gravel: 1,
+    flecks: 1,
+    mottling: 1,
+  },
+  surfaceDetailScale: 2,
+  surfaceDetailStrength: 1,
+  surfaceDetailAlbedo: 1,
+  surfaceDetailStrata: 8,
   atmospherePalette: 'terran',
   atmosphereIntensity: 1.2,
   atmosphereThickness: 0.12,
@@ -318,6 +378,94 @@ function parseDustCloudWeights(text: string): DustCloudWeights {
   return Object.fromEntries(
     DustCloudStyleNames.map((style) => [style, (migrated[style] as number | undefined) ?? 0])
   ) as DustCloudWeights
+}
+
+function sanitizeSurfaceDetailWeights(
+  value: unknown,
+  fallback: SurfaceDetailWeights
+): SurfaceDetailWeights {
+  const raw = toRecord(value)
+  if (!SurfaceDetailLayerNames.some((layer) => layer in raw)) return { ...fallback }
+
+  return Object.fromEntries(
+    SurfaceDetailLayerNames.map((layer) => {
+      const weight = raw[layer]
+      return [
+        layer,
+        typeof weight === 'number' && Number.isFinite(weight) ? clamp(weight, 0, 1) : 0,
+      ]
+    })
+  ) as SurfaceDetailWeights
+}
+
+/** Accepts `rugged=1,gravel=0.5` (unlisted layers are 0) or a bare layer name meaning weight 1. */
+function parseSurfaceDetailWeights(text: string): SurfaceDetailWeights {
+  const weights = Object.fromEntries(
+    SurfaceDetailLayerNames.map((layer) => [layer, 0])
+  ) as SurfaceDetailWeights
+
+  // Windows npm/npx shims turn commas into spaces, so accept either as a separator.
+  for (const part of text.split(/[\s,]+/).filter(Boolean)) {
+    const [name, rawWeight = '1'] = part.split('=').map((token) => token.trim())
+    if (!SurfaceDetailLayerNames.includes(name as SurfaceDetailLayer)) {
+      throw new Error(
+        `Unknown surface-detail layer "${name}". Expected: ${SurfaceDetailLayerNames.join(', ')}`
+      )
+    }
+    const weight = Number(rawWeight)
+    if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
+      throw new Error(
+        `Surface-detail weight for ${name} must be between 0 and 1. Received: ${rawWeight}`
+      )
+    }
+    weights[name as SurfaceDetailLayer] = weight
+  }
+
+  return weights
+}
+
+/** Accepts `rugged=2,gravel=0.5` (unlisted layers keep size 1) or a bare layer name meaning 1. */
+function parseSurfaceDetailSizes(text: string): SurfaceDetailSizes {
+  const sizes = Object.fromEntries(
+    SurfaceDetailLayerNames.map((layer) => [layer, 1])
+  ) as SurfaceDetailSizes
+
+  for (const part of text.split(/[\s,]+/).filter(Boolean)) {
+    const [name, rawSize = '1'] = part.split('=').map((token) => token.trim())
+    if (!SurfaceDetailLayerNames.includes(name as SurfaceDetailLayer)) {
+      throw new Error(
+        `Unknown surface-detail layer "${name}". Expected: ${SurfaceDetailLayerNames.join(', ')}`
+      )
+    }
+    const size = Number(rawSize)
+    const { min, max } = SurfaceDetailSizeRange
+    if (!Number.isFinite(size) || size < min || size > max) {
+      throw new Error(
+        `Surface-detail size for ${name} must be between ${min} and ${max}. Received: ${rawSize}`
+      )
+    }
+    sizes[name as SurfaceDetailLayer] = size
+  }
+
+  return sizes
+}
+
+function sanitizeSurfaceDetailSizes(
+  value: unknown,
+  fallback: SurfaceDetailSizes
+): SurfaceDetailSizes {
+  const raw = toRecord(value)
+  const { min, max } = SurfaceDetailSizeRange
+
+  return Object.fromEntries(
+    SurfaceDetailLayerNames.map((layer) => {
+      const size = raw[layer]
+      return [
+        layer,
+        typeof size === 'number' && Number.isFinite(size) ? clamp(size, min, max) : fallback[layer],
+      ]
+    })
+  ) as SurfaceDetailSizes
 }
 
 export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSection> = {
@@ -535,6 +683,71 @@ export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSe
     min: 0,
     max: 1,
     step: 0.05,
+  },
+  enableSurfaceDetail: {
+    kind: 'boolean',
+    label: 'Surface detail',
+    cliFlag: '--surface-detail-enabled',
+    section: 'surfaceDetail',
+    togglesSection: true,
+  },
+  surfaceDetailWeights: {
+    kind: 'custom',
+    label: 'Detail layers',
+    cliFlag: '--surface-detail-weights',
+    cliHint: '<layer=weight,...>',
+    section: 'surfaceDetail',
+    sanitize: sanitizeSurfaceDetailWeights,
+    formatCli: (weights) =>
+      SurfaceDetailLayerNames.map((layer) => `${layer}=${weights[layer]}`).join(','),
+    parseCli: parseSurfaceDetailWeights,
+  },
+  surfaceDetailSizes: {
+    kind: 'custom',
+    label: 'Detail layer sizes',
+    cliFlag: '--surface-detail-sizes',
+    cliHint: '<layer=size,...>',
+    section: 'surfaceDetail',
+    sanitize: sanitizeSurfaceDetailSizes,
+    formatCli: (sizes) =>
+      SurfaceDetailLayerNames.map((layer) => `${layer}=${sizes[layer]}`).join(','),
+    parseCli: parseSurfaceDetailSizes,
+  },
+  surfaceDetailScale: {
+    kind: 'number',
+    label: 'Detail scale',
+    cliFlag: '--surface-detail-scale',
+    section: 'surfaceDetail',
+    min: 0.25,
+    max: 8,
+    step: 0.25,
+  },
+  surfaceDetailStrength: {
+    kind: 'number',
+    label: 'Detail relief',
+    cliFlag: '--surface-detail-strength',
+    section: 'surfaceDetail',
+    min: 0,
+    max: 3,
+    step: 0.05,
+  },
+  surfaceDetailAlbedo: {
+    kind: 'number',
+    label: 'Detail colour',
+    cliFlag: '--surface-detail-albedo',
+    section: 'surfaceDetail',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  surfaceDetailStrata: {
+    kind: 'number',
+    label: 'Strata frequency',
+    cliFlag: '--surface-detail-strata',
+    section: 'surfaceDetail',
+    min: 1,
+    max: 24,
+    step: 0.5,
   },
   enableDustClouds: {
     kind: 'boolean',
@@ -1050,6 +1263,7 @@ export const PlanetoidUiLabels = {
   material: 'Material',
   properties: 'Properties',
   features: 'Features',
+  surfaceDetailLayers: 'Surface detail layers',
   geometry: 'Geometry',
   deformation: 'Deformation',
 } as const

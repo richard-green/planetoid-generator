@@ -1,18 +1,39 @@
 import { ShaderChunk, type MeshStandardMaterial } from 'three'
+import { surfaceDetailGlsl, surfaceDetailUniformsGlsl } from './PlanetoidSurfaceDetail'
 
 const MAX_PALETTE = 16
 
-export function configureSphericalSurfaceSampling(
-  shader: Parameters<MeshStandardMaterial['onBeforeCompile']>[0]
-) {
+type ShaderParameters = Parameters<MeshStandardMaterial['onBeforeCompile']>[0]
+
+// Bump normals can tilt toward the sun past the terminator, lighting relief on the night side.
+// The sun is below the true horizon there, so fade direct light by the geometric normal. The
+// window is narrow so the natural Lambert falloff either side of the terminator is untouched.
+function fadeNightSideLight(fragmentShader: string) {
+  return fragmentShader.replace(
+    '#include <lights_fragment_begin>',
+    ShaderChunk.lights_fragment_begin.replace(
+      'getDirectionalLightInfo( directionalLight, directLight );',
+      `getDirectionalLightInfo( directionalLight, directLight );
+        directLight.color *= smoothstep( -0.03, 0.06, dot( nonPerturbedNormal, directLight.direction ) );`
+    )
+  )
+}
+
+/** For smooth shells (clouds) that only need the night-side light fade. */
+export function configureNightSideLighting(shader: ShaderParameters) {
+  shader.fragmentShader = fadeNightSideLight(shader.fragmentShader)
+}
+
+export function configureSphericalSurfaceSampling(shader: ShaderParameters) {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vSurfacePosition;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfacePosition = position;')
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vSurfacePosition;')
-    .replace(
-      '#include <map_fragment>',
-      `
+  shader.fragmentShader = fadeNightSideLight(
+    shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurfacePosition;')
+      .replace(
+        '#include <map_fragment>',
+        `
         vec3 surfaceDirection = normalize(vSurfacePosition);
         vec2 surfaceUv = vec2(
           0.5 + atan(surfaceDirection.z, surfaceDirection.x) / 6.283185307179586,
@@ -20,11 +41,12 @@ export function configureSphericalSurfaceSampling(
         );
         ${ShaderChunk.map_fragment.replaceAll('vMapUv', 'surfaceUv')}
       `
-    )
-    .replace(
-      '#include <normal_fragment_maps>',
-      ShaderChunk.normal_fragment_maps.replaceAll('vNormalMapUv', 'surfaceUv')
-    )
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        ShaderChunk.normal_fragment_maps.replaceAll('vNormalMapUv', 'surfaceUv')
+      )
+  )
 }
 
 export const vertexShader = `
@@ -75,6 +97,7 @@ export const fragmentShader = `
   uniform int uDustCloudStormCount;
   uniform float uDustCloudStormSize;
   uniform float uDustCloudRelief;
+  ${surfaceDetailUniformsGlsl}
   uniform float uTextureScale;
   uniform int uEnableCraters;
   uniform int uCraterCount;
@@ -762,7 +785,9 @@ export const fragmentShader = `
     float iceMask = uIceCapCoverage >= 1.0 ? 1.0 : step(boundary, iceLatitude);
     float marginHeightNoise = clamp(0.5 + perlin3(capDomain * 0.65 + vec3(43.7, 11.9, 67.3)) * 1.6, 0.0, 1.0);
     float marginSlopeNoise = clamp(0.5 + perlin3(capDomain * 1.1 + vec3(7.1, 53.9, 23.3)) * 1.6, 0.0, 1.0);
-    float marginWidth = max(0.0005, min(0.035, uIceCapCoverage * 0.25) * mix(0.12, 1.0, marginSlopeNoise));
+    // The floor keeps the margin from collapsing to a one-or-two-texel cliff, which shades as a
+    // razor-thin bright line.
+    float marginWidth = max(0.0005, min(0.035, uIceCapCoverage * 0.25) * mix(0.4, 1.0, marginSlopeNoise));
     float marginDistance = max(0.0, iceLatitude - boundary);
     float marginRise = smoothstep(0.0, marginWidth, marginDistance);
     float marginFalloff = 1.0 - smoothstep(marginWidth * 2.0, marginWidth * 5.0, marginDistance);
@@ -792,6 +817,8 @@ export const fragmentShader = `
   float exposedRidgeMask(float ridgeHeight) {
     return smoothstep(0.18, 0.4, ridgeHeight);
   }
+
+  ${surfaceDetailGlsl}
 
   float sampleSurfaceDisplacement(vec2 uv, bool includeDebugGuides) {
     uv = wrapSurfaceUv(uv);
@@ -872,6 +899,14 @@ export const fragmentShader = `
       darkSpeckles * 0.55 * polarHighFrequencyScale;
     terrainHeight += craterHeight * uCraterStrength;
     terrainHeight += volcanoHeight;
+    if (uEnableSurfaceDetail == 1) {
+      // The normal pass differences heights one texel apart, so scaling by 1 / texel makes the
+      // detail's slope independent of texture resolution.
+      float detailTexel = TAU / max(uResolution.x, 1.0);
+      float detailHeight = surfaceDetailSample(spherePos, detailTexel).x;
+      terrainHeight += detailHeight / (1.6 * max(uSurfaceDetailScale, 0.05)) *
+        uSurfaceDetailStrength * 0.5 / detailTexel;
+    }
     float iceFractures;
     vec2 iceMargin;
     vec4 iceCover = sampleIceCover(spherePos, seed, iceFractures, iceMargin);
@@ -879,7 +914,14 @@ export const fragmentShader = `
     float snowSmoothing = iceCover.y * (1.0 - ridgeExposure) * 0.85;
     terrainHeight *= 1.0 - snowSmoothing;
     float iceRelief = (iceCover.z * 0.35 - iceFractures) * (1.0 - ridgeExposure);
-    float iceHeight = iceRelief + max(0.0, ridgeHeight - 0.18) * ridgeExposure;
+    // Ice settles on the broad terrain level. A fixed level near zero left the cap sunk in a pan
+    // (or standing proud) wherever the surrounding terrain sat above (or below) it.
+    float iceBase = bumpBase * 0.55;
+    float iceHeight = iceBase + iceRelief + max(0.0, ridgeHeight - 0.18) * ridgeExposure;
+    // Ice covers the ground, so it never sits below the terrain it overlies: at the margin it is
+    // lifted to the terrain level (no cliff down into a pan) and only relaxes toward its own
+    // smoother level further in.
+    iceHeight += max(terrainHeight - iceHeight, 0.0) * mix(1.0, 0.35, iceMargin.x);
     float marginRelief = iceMargin.y * (1.0 - ridgeExposure);
     return mix(terrainHeight, iceHeight, iceMargin.x) + marginRelief + debugGuideRaise;
   }
@@ -1307,6 +1349,12 @@ export const fragmentShader = `
 
       finalColor = mix(vec3(luma), finalColor, saturationBoost);
       finalColor = (finalColor - 0.5) * contrastBoost + 0.5;
+    }
+
+    if (uEnableSurfaceDetail == 1) {
+      float detailAlbedoTexel = TAU / max(uResolution.x, 1.0);
+      float detailAlbedo = surfaceDetailSample(spherePos, detailAlbedoTexel).y;
+      finalColor *= clamp(1.0 + detailAlbedo * uSurfaceDetailAlbedo, 0.15, 2.0);
     }
 
     if (uEnableIceCaps == 1 && uIceCapCoverage > 0.0) {

@@ -23,6 +23,8 @@ import { traceSpan, tracingEnabled } from '../../../utils/perfTrace'
 import {
   DefaultValues,
   DustCloudStyleNames,
+  SurfaceDetailLayerNames,
+  SurfaceDetailSizeRange,
   sanitizePlanetoidNumber,
   type DustCloudWeights,
   type PlanetoidSettings,
@@ -30,7 +32,19 @@ import {
 
 type NoiseOffset = { x: number; y: number; z: number }
 
+export type SurfaceDetailShape = Pick<
+  PlanetoidSettings,
+  | 'enableSurfaceDetail'
+  | 'surfaceDetailWeights'
+  | 'surfaceDetailSizes'
+  | 'surfaceDetailScale'
+  | 'surfaceDetailStrength'
+  | 'surfaceDetailAlbedo'
+  | 'surfaceDetailStrata'
+>
+
 type SurfaceDetailTextureOptions = {
+  surfaceDetail?: SurfaceDetailShape
   enableIceCaps?: boolean
   iceCapCoverage?: number
   iceCapEdgeNoise?: number
@@ -75,6 +89,7 @@ type ColorNoiseOptions = Partial<
 >
 
 type ColorTextureOptions = ColorNoiseOptions & {
+  surfaceDetail?: SurfaceDetailShape
   iceCapPalette?: PaletteColor[]
   enableIceCaps?: boolean
   iceCapCoverage?: number
@@ -179,6 +194,17 @@ const material = new ShaderMaterial({
     uDustCloudStormCount: new Uniform(DefaultValues.dustCloudStormCount),
     uDustCloudStormSize: new Uniform(DefaultValues.dustCloudStormSize),
     uDustCloudRelief: new Uniform(DefaultValues.dustCloudNormalStrength),
+    uEnableSurfaceDetail: new Uniform(0),
+    uSurfaceDetailWeights: new Uniform(
+      SurfaceDetailLayerNames.map((layer) => DefaultValues.surfaceDetailWeights[layer])
+    ),
+    uSurfaceDetailSizes: new Uniform(
+      SurfaceDetailLayerNames.map((layer) => DefaultValues.surfaceDetailSizes[layer])
+    ),
+    uSurfaceDetailScale: new Uniform(DefaultValues.surfaceDetailScale),
+    uSurfaceDetailStrength: new Uniform(DefaultValues.surfaceDetailStrength),
+    uSurfaceDetailAlbedo: new Uniform(DefaultValues.surfaceDetailAlbedo),
+    uSurfaceDetailStrata: new Uniform(DefaultValues.surfaceDetailStrata),
     uTextureScale: new Uniform(1),
     uEnableCraters: new Uniform(1),
     uCraterCount: new Uniform(22),
@@ -303,6 +329,10 @@ const TEXTURE_MODE_NAMES = {
   6: 'dustCloudNormal',
 } as const
 const traceSyncPixel = new Uint8Array(4)
+// A single full-screen draw of a large texture with the detail shaders can outlast the OS GPU
+// watchdog (about 2 s on Windows), which resets the GPU and loses the WebGL context. Textures are
+// rendered in bands of at most this many pixels, waiting for the GPU after each.
+const BAND_PIXELS = 1 << 20
 
 function renderTexture(
   renderer: WebGLRenderer,
@@ -311,6 +341,7 @@ function renderTexture(
   height: number,
   noiseOffset: NoiseOffset,
   options: ColorNoiseOptions & {
+    surfaceDetail?: SurfaceDetailShape
     iceCapPalette?: PaletteColor[]
     enableIceCaps?: boolean
     iceCapCoverage?: number
@@ -463,6 +494,40 @@ function renderTexture(
     'colorScale',
     options.textureScale
   )
+  const surfaceDetail = options.surfaceDetail
+  material.uniforms.uEnableSurfaceDetail.value = surfaceDetail?.enableSurfaceDetail ? 1 : 0
+  material.uniforms.uSurfaceDetailWeights.value = SurfaceDetailLayerNames.map((layer) =>
+    toClampedNumber(
+      surfaceDetail?.surfaceDetailWeights?.[layer],
+      DefaultValues.surfaceDetailWeights[layer],
+      0,
+      1
+    )
+  )
+  material.uniforms.uSurfaceDetailSizes.value = SurfaceDetailLayerNames.map((layer) =>
+    toClampedNumber(
+      surfaceDetail?.surfaceDetailSizes?.[layer],
+      DefaultValues.surfaceDetailSizes[layer],
+      SurfaceDetailSizeRange.min,
+      SurfaceDetailSizeRange.max
+    )
+  )
+  material.uniforms.uSurfaceDetailScale.value = sanitizePlanetoidNumber(
+    'surfaceDetailScale',
+    surfaceDetail?.surfaceDetailScale
+  )
+  material.uniforms.uSurfaceDetailStrength.value = sanitizePlanetoidNumber(
+    'surfaceDetailStrength',
+    surfaceDetail?.surfaceDetailStrength
+  )
+  material.uniforms.uSurfaceDetailAlbedo.value = sanitizePlanetoidNumber(
+    'surfaceDetailAlbedo',
+    surfaceDetail?.surfaceDetailAlbedo
+  )
+  material.uniforms.uSurfaceDetailStrata.value = sanitizePlanetoidNumber(
+    'surfaceDetailStrata',
+    surfaceDetail?.surfaceDetailStrata
+  )
   material.uniforms.uEnableCraters.value = (options.enableCraters ?? true) ? 1 : 0
   material.uniforms.uCraterCount.value = sanitizePlanetoidNumber('craterCount', options.craterCount)
   material.uniforms.uCraterScale.value = sanitizePlanetoidNumber('craterScale', options.craterScale)
@@ -570,9 +635,20 @@ function renderTexture(
   traceSpan(
     `gpu:${TEXTURE_MODE_NAMES[mode]}`,
     () => {
-      renderer.render(scene, camera)
-      // Reading a pixel blocks until the GPU finishes, so the span includes shader time.
-      if (tracingEnabled) renderer.readRenderTargetPixels(renderTarget, 0, 0, 1, 1, traceSyncPixel)
+      const bandHeight = Math.ceil(height / Math.max(1, Math.ceil((width * height) / BAND_PIXELS)))
+      const banded = bandHeight < height
+      for (let y = 0; y < height; y += bandHeight) {
+        renderTarget.scissor.set(0, y, width, Math.min(bandHeight, height - y))
+        renderTarget.scissorTest = banded
+        renderer.setRenderTarget(renderTarget)
+        renderer.render(scene, camera)
+        // Reading a pixel blocks until the GPU finishes the band, so every submission stays short
+        // (and the trace span includes shader time).
+        if (banded || tracingEnabled) {
+          renderer.readRenderTargetPixels(renderTarget, 0, y, 1, 1, traceSyncPixel)
+        }
+      }
+      renderTarget.scissorTest = false
     },
     { width, height }
   )
@@ -610,6 +686,7 @@ export function createPlanetoidColorTexture(
   const width = height * 2
 
   const texture = renderTexture(renderer, 0, width, height, noiseOffset, {
+    surfaceDetail: options.surfaceDetail,
     iceCapPalette: options.iceCapPalette,
     enableIceCaps: options.enableIceCaps,
     iceCapCoverage: options.iceCapCoverage,
@@ -704,6 +781,7 @@ export function createPlanetoidNormalTexture(
   const width = height * 2
 
   const texture = renderTexture(renderer, 4, width, height, noiseOffset, {
+    surfaceDetail: options.surfaceDetail,
     enableIceCaps: options.enableIceCaps,
     iceCapCoverage: options.iceCapCoverage,
     iceCapEdgeNoise: options.iceCapEdgeNoise,

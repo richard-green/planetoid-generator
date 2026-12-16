@@ -29,12 +29,13 @@
     createPlanetoidNormalTexture,
     disposeGeneratedTexture,
     type DustCloudShape,
+    type SurfaceDetailShape,
   } from './PlanetoidGpuTextures'
   import { trackPalette } from '../../../types/paletteState.svelte'
   import { PlanetoidPalettes } from './PlanetoidPalettes'
   import { DustCloudPalettes } from './DustCloudPalettes'
   import { IceCapPalettes } from './IceCapPalettes'
-  import { configureSphericalSurfaceSampling } from './PlanetoidShaders'
+  import { configureNightSideLighting, configureSphericalSurfaceSampling } from './PlanetoidShaders'
   import { AtmospherePalettes } from '../Atmosphere/AtmospherePalettes'
   import PlanetoidAtmosphere from '../Atmosphere/Atmosphere.svelte'
 
@@ -79,6 +80,13 @@
     dustCloudStormCount,
     dustCloudStormSize,
     dustCloudNormalStrength,
+    enableSurfaceDetail,
+    surfaceDetailWeights,
+    surfaceDetailSizes,
+    surfaceDetailScale,
+    surfaceDetailStrength,
+    surfaceDetailAlbedo,
+    surfaceDetailStrata,
     atmospherePalette,
     enableAtmosphere,
     atmosphereIntensity,
@@ -145,6 +153,15 @@
   const dustCloudRadius = $derived(2 + largeScale + mediumScale + smallScale + dustCloudElevation)
   const atmospherePlanetRadius = $derived(meanRadius)
   const showDustClouds = $derived(enableDustClouds && dustCloudCoverage > 0)
+  const surfaceDetail = $derived<SurfaceDetailShape>({
+    enableSurfaceDetail,
+    surfaceDetailWeights: { ...surfaceDetailWeights },
+    surfaceDetailSizes: { ...surfaceDetailSizes },
+    surfaceDetailScale,
+    surfaceDetailStrength,
+    surfaceDetailAlbedo,
+    surfaceDetailStrata,
+  })
   const cloudShape = $derived<DustCloudShape>({
     dustCloudCoverage,
     dustCloudWeights: { ...dustCloudWeights },
@@ -610,6 +627,7 @@
         textureScale,
         colorTextureSize,
         {
+          surfaceDetail,
           enableIceCaps,
           iceCapCoverage,
           iceCapEdgeNoise,
@@ -771,6 +789,7 @@
     const currentSwirliness = swirliness
 
     const detailOptions = {
+      surfaceDetail,
       enableIceCaps,
       iceCapCoverage,
       iceCapEdgeNoise,
@@ -867,6 +886,7 @@
           depthWrite={false}
           roughness={1}
           metalness={0}
+          onBeforeCompile={configureNightSideLighting}
         />
       </T.Mesh>
     {/if}

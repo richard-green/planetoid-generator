@@ -46,6 +46,9 @@
     DefaultValues,
     DustCloudStyleLabels,
     DustCloudStyleNames,
+    SurfaceDetailLayerLabels,
+    SurfaceDetailLayerNames,
+    type SurfaceDetailLayer,
     mergePlanetoidPresetSettings,
     PlanetoidNumericControls as controls,
     PlanetoidRangeLabels,
@@ -130,6 +133,13 @@
   let ridgeSectionOpen = $state(true)
   let riftSectionOpen = $state(true)
   let dustCloudSectionOpen = $state(true)
+  let surfaceDetailSectionOpen = $state(true)
+  let surfaceDetailLayerOpen = $state<Record<SurfaceDetailLayer, boolean>>(
+    Object.fromEntries(SurfaceDetailLayerNames.map((layer) => [layer, false])) as Record<
+      SurfaceDetailLayer,
+      boolean
+    >
+  )
   let iceCapSectionOpen = $state(false)
   let atmosphereSectionOpen = $state(true)
   let textureResolutionSectionOpen = $state(false)
@@ -208,6 +218,13 @@
       return
     }
     planetoid = sanitizePlanetoidSettings({ ...planetoid, [control]: value })
+  }
+
+  function updateSurfaceDetailSize(layer: SurfaceDetailLayer, value: number) {
+    planetoid = sanitizePlanetoidSettings({
+      ...planetoid,
+      surfaceDetailSizes: { ...planetoid.surfaceDetailSizes, [layer]: value },
+    })
   }
 
   function closePresetsMenu() {
@@ -701,6 +718,13 @@
               dustCloudStormCount={planetoid.dustCloudStormCount}
               dustCloudStormSize={planetoid.dustCloudStormSize}
               dustCloudNormalStrength={planetoid.dustCloudNormalStrength}
+              enableSurfaceDetail={planetoid.enableSurfaceDetail}
+              surfaceDetailWeights={planetoid.surfaceDetailWeights}
+              surfaceDetailSizes={planetoid.surfaceDetailSizes}
+              surfaceDetailScale={planetoid.surfaceDetailScale}
+              surfaceDetailStrength={planetoid.surfaceDetailStrength}
+              surfaceDetailAlbedo={planetoid.surfaceDetailAlbedo}
+              surfaceDetailStrata={planetoid.surfaceDetailStrata}
               atmospherePalette={planetoid.atmospherePalette}
               enableAtmosphere={planetoid.enableAtmosphere}
               atmosphereIntensity={planetoid.atmosphereIntensity}
@@ -902,6 +926,41 @@
       <fieldset>
         <legend>{PlanetoidUiLabels.features}</legend>
         <CollapsibleControl
+          title={schema.enableSurfaceDetail.label}
+          bind:open={surfaceDetailSectionOpen}
+          bind:enabled={planetoid.enableSurfaceDetail}
+          toggleId={controlId('enableSurfaceDetail')}
+        >
+          <div inert={!planetoid.enableSurfaceDetail}>
+            <div class="control-grid">
+              <div
+                id={controlId('surfaceDetailWeights')}
+                class="cloud-mix-grid"
+                role="group"
+                aria-label={schema.surfaceDetailWeights.label}
+              >
+                {#each SurfaceDetailLayerNames as layer (layer)}
+                  <label>
+                    <span>{SurfaceDetailLayerLabels[layer]}</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      aria-label={`${SurfaceDetailLayerLabels[layer]} weight`}
+                      bind:value={planetoid.surfaceDetailWeights[layer]}
+                    />
+                    <output>{Math.round(planetoid.surfaceDetailWeights[layer] * 100)}%</output>
+                  </label>
+                {/each}
+              </div>
+              {#each controls.surfaceDetail.filter((control) => control !== 'surfaceDetailStrata') as control (control)}
+                {@render numberInput(control)}
+              {/each}
+            </div>
+          </div>
+        </CollapsibleControl>
+        <CollapsibleControl
           title={schema.enableIceCaps.label}
           bind:open={iceCapSectionOpen}
           bind:enabled={planetoid.enableIceCaps}
@@ -1046,6 +1105,31 @@
             {/each}
           </div>
         </CollapsibleControl>
+      </fieldset>
+
+      <fieldset id={controlId('surfaceDetailSizes')} inert={!planetoid.enableSurfaceDetail}>
+        <legend>{PlanetoidUiLabels.surfaceDetailLayers}</legend>
+        {#each SurfaceDetailLayerNames as layer (layer)}
+          <CollapsibleControl
+            title={SurfaceDetailLayerLabels[layer]}
+            bind:open={surfaceDetailLayerOpen[layer]}
+          >
+            <div class="control-grid">
+              <label class="compact-number-row">
+                <span>Size</span>
+                <NumberInput
+                  id={`${controlId('surfaceDetailSizes')}-${layer}`}
+                  step={0.05}
+                  value={planetoid.surfaceDetailSizes[layer]}
+                  oninput={(value) => updateSurfaceDetailSize(layer, value)}
+                />
+              </label>
+              {#if layer === 'strata'}
+                {@render numberInput('surfaceDetailStrata')}
+              {/if}
+            </div>
+          </CollapsibleControl>
+        {/each}
       </fieldset>
 
       <fieldset>

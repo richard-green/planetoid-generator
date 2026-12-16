@@ -8,7 +8,11 @@
   import { applyCameraView, readCameraView, type CameraView } from '../../utils/cameraView'
   import Planetoid from './Planetoid/Planetoid.svelte'
   import { DefaultValues, type PlanetoidViewMode } from './Planetoid/PlanetoidSettings'
-  import type { DustCloudWeights } from './Planetoid/PlanetoidSettings'
+  import type {
+    DustCloudWeights,
+    SurfaceDetailSizes,
+    SurfaceDetailWeights,
+  } from './Planetoid/PlanetoidSettings'
   import type { PlanetoidPaletteName } from './Planetoid/PlanetoidPalettes'
   import type { DustCloudPaletteName } from './Planetoid/DustCloudPalettes'
   import type { AtmospherePaletteName } from './Atmosphere/AtmospherePalettes'
@@ -52,6 +56,13 @@
     dustCloudStormCount?: number
     dustCloudStormSize?: number
     dustCloudNormalStrength?: number
+    enableSurfaceDetail?: boolean
+    surfaceDetailWeights?: SurfaceDetailWeights
+    surfaceDetailSizes?: SurfaceDetailSizes
+    surfaceDetailScale?: number
+    surfaceDetailStrength?: number
+    surfaceDetailAlbedo?: number
+    surfaceDetailStrata?: number
     atmospherePalette?: AtmospherePaletteName
     enableAtmosphere?: boolean
     atmosphereIntensity?: number
@@ -135,6 +146,13 @@
     dustCloudStormCount = DefaultValues.dustCloudStormCount,
     dustCloudStormSize = DefaultValues.dustCloudStormSize,
     dustCloudNormalStrength = DefaultValues.dustCloudNormalStrength,
+    enableSurfaceDetail = DefaultValues.enableSurfaceDetail,
+    surfaceDetailWeights = DefaultValues.surfaceDetailWeights,
+    surfaceDetailSizes = DefaultValues.surfaceDetailSizes,
+    surfaceDetailScale = DefaultValues.surfaceDetailScale,
+    surfaceDetailStrength = DefaultValues.surfaceDetailStrength,
+    surfaceDetailAlbedo = DefaultValues.surfaceDetailAlbedo,
+    surfaceDetailStrata = DefaultValues.surfaceDetailStrata,
     atmospherePalette = DefaultValues.atmospherePalette,
     enableAtmosphere = DefaultValues.enableAtmosphere,
     atmosphereIntensity = DefaultValues.atmosphereIntensity,
@@ -218,6 +236,13 @@
     dustCloudStormCount,
     dustCloudStormSize,
     dustCloudNormalStrength,
+    enableSurfaceDetail,
+    surfaceDetailWeights,
+    surfaceDetailSizes,
+    surfaceDetailScale,
+    surfaceDetailStrength,
+    surfaceDetailAlbedo,
+    surfaceDetailStrata,
     atmospherePalette,
     enableAtmosphere,
     atmosphereIntensity,

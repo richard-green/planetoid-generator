@@ -8,6 +8,7 @@ import { noxiousPreset } from './noxiousPreset'
 import { potatoPreset } from './potatoPreset'
 import { rockyClassicPreset } from './rockyClassicPreset'
 import { volcanicRiftPreset } from './volcanicRiftPreset'
+import { weatheredRockPreset } from './weatheredRockPreset'
 
 export type { PlanetoidPreset } from './types'
 
@@ -21,5 +22,6 @@ export const BUILTIN_PRESETS = [
   volcanicRiftPreset,
   metallicCratersPreset,
   mineralAsteroidPreset,
+  weatheredRockPreset,
   potatoPreset,
 ]
