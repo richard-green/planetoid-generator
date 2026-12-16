@@ -10,6 +10,7 @@
     type PresetListItem,
   } from '../lib/components/Controls/PresetManager.svelte'
   import { registerSettingsAutomation } from '../lib/automation'
+  import { setDiagnosticSettings } from '../lib/utils/gpuDiagnostics'
   import type { CameraView } from '../lib/utils/cameraView'
   import { downloadPresetJson } from '../lib/utils/downloadJson'
   import { fileTimestamp as getTimestamp } from '../lib/utils/fileTimestamp'
@@ -410,6 +411,13 @@
   })
 
   $effect(() =>
+    setDiagnosticSettings(() => ({
+      settings: $state.snapshot(planetoid),
+      scene: $state.snapshot(sceneSettings),
+    }))
+  )
+
+  $effect(() =>
     registerSettingsAutomation(
       (overrides) => {
         const sceneOverrides = Object.fromEntries(
@@ -689,6 +697,9 @@
               dustCloudFrequency={planetoid.dustCloudFrequency}
               dustCloudSwirliness={planetoid.dustCloudSwirliness}
               dustCloudCoriolis={planetoid.dustCloudCoriolis}
+              dustCloudBanding={planetoid.dustCloudBanding}
+              dustCloudStormCount={planetoid.dustCloudStormCount}
+              dustCloudStormSize={planetoid.dustCloudStormSize}
               dustCloudNormalStrength={planetoid.dustCloudNormalStrength}
               atmospherePalette={planetoid.atmospherePalette}
               enableAtmosphere={planetoid.enableAtmosphere}

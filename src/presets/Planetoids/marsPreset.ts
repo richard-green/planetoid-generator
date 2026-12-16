@@ -15,7 +15,7 @@ export const marsPreset: PlanetoidPreset = {
     tintShadowFloor: 0,
     swirliness: 0.5,
     dustCloudCoverage: 0.7,
-    dustCloudWeights: { ...DefaultValues.dustCloudWeights, wisps: 0, worley: 1 },
+    dustCloudWeights: { cumulus: 0.35, stratus: 0.5, cirrus: 0.7, cyclones: 0 },
     dustCloudPalette: 'silicate',
     dustCloudOpacity: 0.3,
     dustCloudElevation: 0.01,

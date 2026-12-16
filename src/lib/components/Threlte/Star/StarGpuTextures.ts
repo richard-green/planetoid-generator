@@ -33,10 +33,6 @@ export function starSeedOffset(seed: number): Vector3 {
   return new Vector3(component(0x68e31da4), component(0xb5297a4d), component(0x1b56c4e9))
 }
 
-
-
-
-
 export function createStarColorTexture(
   renderer: WebGLRenderer,
   seed: number,

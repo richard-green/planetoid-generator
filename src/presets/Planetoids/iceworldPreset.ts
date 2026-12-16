@@ -15,7 +15,7 @@ export const iceworldPreset: PlanetoidPreset = {
     tintShadowFloor: 0,
     swirliness: 0.5,
     dustCloudCoverage: 0.75,
-    dustCloudWeights: { ...DefaultValues.dustCloudWeights, wisps: 0, worley: 1 },
+    dustCloudWeights: { cumulus: 0.5, stratus: 0.8, cirrus: 0.6, cyclones: 0.3 },
     dustCloudPalette: 'silicate',
     dustCloudOpacity: 0.75,
     dustCloudElevation: 0.01,

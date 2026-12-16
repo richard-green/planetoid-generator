@@ -7,5 +7,8 @@ export default defineConfig({
 
   server: {
     host: '127.0.0.1',
+    // The auto-generate scripts write PNGs here while the server runs; watching them
+    // crashes Vite with EBUSY on Windows.
+    watch: { ignored: ['**/public/generated/**'] },
   },
 })

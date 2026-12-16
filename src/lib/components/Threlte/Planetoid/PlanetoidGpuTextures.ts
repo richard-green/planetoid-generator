@@ -111,13 +111,20 @@ type ColorTextureOptions = ColorNoiseOptions & {
   volcanoColorStrength?: number
 }
 
-type DustCloudTextureOptions = {
-  dustCloudCoverage: number
-  dustCloudWeights: DustCloudWeights
-  dustCloudOpacity: number
-  dustCloudFrequency: number
-  dustCloudSwirliness: number
-  dustCloudCoriolis: number
+export type DustCloudShape = Pick<
+  PlanetoidSettings,
+  | 'dustCloudCoverage'
+  | 'dustCloudWeights'
+  | 'dustCloudOpacity'
+  | 'dustCloudFrequency'
+  | 'dustCloudSwirliness'
+  | 'dustCloudCoriolis'
+  | 'dustCloudBanding'
+  | 'dustCloudStormCount'
+  | 'dustCloudStormSize'
+>
+
+type DustCloudTextureOptions = DustCloudShape & {
   dustCloudRelief: number
   swirliness?: number
   palette: PaletteColor[]
@@ -168,6 +175,9 @@ const material = new ShaderMaterial({
     uDustCloudFrequency: new Uniform(DefaultValues.dustCloudFrequency),
     uDustCloudSwirliness: new Uniform(DefaultValues.dustCloudSwirliness),
     uDustCloudCoriolis: new Uniform(DefaultValues.dustCloudCoriolis),
+    uDustCloudBanding: new Uniform(DefaultValues.dustCloudBanding),
+    uDustCloudStormCount: new Uniform(DefaultValues.dustCloudStormCount),
+    uDustCloudStormSize: new Uniform(DefaultValues.dustCloudStormSize),
     uDustCloudRelief: new Uniform(DefaultValues.dustCloudNormalStrength),
     uTextureScale: new Uniform(1),
     uEnableCraters: new Uniform(1),
@@ -317,6 +327,9 @@ function renderTexture(
     dustCloudFrequency?: number
     dustCloudSwirliness?: number
     dustCloudCoriolis?: number
+    dustCloudBanding?: number
+    dustCloudStormCount?: number
+    dustCloudStormSize?: number
     dustCloudRelief?: number
     textureScale?: number
     enableCraters?: boolean
@@ -429,6 +442,18 @@ function renderTexture(
   material.uniforms.uDustCloudCoriolis.value = sanitizePlanetoidNumber(
     'dustCloudCoriolis',
     options.dustCloudCoriolis
+  )
+  material.uniforms.uDustCloudBanding.value = sanitizePlanetoidNumber(
+    'dustCloudBanding',
+    options.dustCloudBanding
+  )
+  material.uniforms.uDustCloudStormCount.value = sanitizePlanetoidNumber(
+    'dustCloudStormCount',
+    options.dustCloudStormCount
+  )
+  material.uniforms.uDustCloudStormSize.value = sanitizePlanetoidNumber(
+    'dustCloudStormSize',
+    options.dustCloudStormSize
   )
   material.uniforms.uDustCloudRelief.value = sanitizePlanetoidNumber(
     'dustCloudNormalStrength',
@@ -645,17 +670,7 @@ export function createPlanetoidDustCloudTexture(
 ) {
   const height = Math.max(2, Math.floor(textureHeight))
   const width = height * 2
-  const texture = renderTexture(renderer, 5, width, height, noiseOffset, {
-    dustCloudCoverage: options.dustCloudCoverage,
-    dustCloudWeights: options.dustCloudWeights,
-    dustCloudOpacity: options.dustCloudOpacity,
-    dustCloudFrequency: options.dustCloudFrequency,
-    dustCloudSwirliness: options.dustCloudSwirliness,
-    dustCloudCoriolis: options.dustCloudCoriolis,
-    dustCloudRelief: options.dustCloudRelief,
-    swirliness: options.swirliness,
-    palette: options.palette,
-  })
+  const texture = renderTexture(renderer, 5, width, height, noiseOffset, { ...options })
 
   texture.anisotropy = 8
   texture.colorSpace = NoColorSpace
@@ -671,15 +686,7 @@ export function createPlanetoidDustCloudNormalTexture(
 ) {
   const height = Math.max(2, Math.floor(textureHeight))
   const width = height * 2
-  const texture = renderTexture(renderer, 6, width, height, noiseOffset, {
-    dustCloudCoverage: options.dustCloudCoverage,
-    dustCloudWeights: options.dustCloudWeights,
-    dustCloudOpacity: options.dustCloudOpacity,
-    dustCloudFrequency: options.dustCloudFrequency,
-    dustCloudSwirliness: options.dustCloudSwirliness,
-    dustCloudCoriolis: options.dustCloudCoriolis,
-    swirliness: options.swirliness,
-  })
+  const texture = renderTexture(renderer, 6, width, height, noiseOffset, { ...options })
 
   texture.anisotropy = 8
   texture.colorSpace = NoColorSpace

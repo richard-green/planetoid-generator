@@ -116,11 +116,7 @@ export function orbitalPosition(
 ): [number, number, number] {
   const angle = -((elapsed % period) / period) * Math.PI * 2
   const [x, y, z] = initialPosition
-  return [
-    x * Math.cos(angle) - z * Math.sin(angle),
-    y,
-    x * Math.sin(angle) + z * Math.cos(angle),
-  ]
+  return [x * Math.cos(angle) - z * Math.sin(angle), y, x * Math.sin(angle) + z * Math.cos(angle)]
 }
 
 // Re-rolls orbit placement and size from the system seed. Orbits are rebuilt from scaled

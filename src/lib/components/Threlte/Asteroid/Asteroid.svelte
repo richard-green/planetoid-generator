@@ -70,10 +70,14 @@
   material.customProgramCacheKey = () => 'asteroid-surface-v6'
 
   const baker = new AsteroidSurfaceBaker(renderer, bakeUniforms)
-  onDestroy(() => baker.dispose())
+  let bakeGeneration = 0
+  onDestroy(() => {
+    // Stops a bake that was waiting on the shader compile from running on a torn-down renderer.
+    bakeGeneration++
+    baker.dispose()
+  })
 
   let bakeReady = $state(false)
-  let bakeGeneration = 0
   let flushPendingBake: (() => Promise<void>) | undefined
 
   const PREVIEW_BAKE_SIZE = 512

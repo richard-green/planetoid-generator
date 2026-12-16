@@ -11,7 +11,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 export function volumeCentroid(geometry: BufferGeometry): Vector3 {
   const position = geometry.getAttribute('position')
   const index = geometry.getIndex()
-  const count = index ? index.count : position?.count ?? 0
+  const count = index ? index.count : (position?.count ?? 0)
   if (!position || count < 3 || count % 3 !== 0) {
     throw new Error('A triangle mesh with positions is required to calculate its volume centroid')
   }

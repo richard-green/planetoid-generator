@@ -33,6 +33,7 @@ export class AsteroidSurfaceBaker {
   private readonly cameras = new Map<number, CubeCamera>()
   private readonly starCentre = new Vector3()
   private compiled: Promise<void> | undefined
+  private disposed = false
 
   constructor(renderer: WebGLRenderer, uniforms: AsteroidBakeUniforms) {
     this.renderer = renderer
@@ -50,14 +51,43 @@ export class AsteroidSurfaceBaker {
     }
   }
 
-  /** Compiles the bake program without blocking the page, where the browser supports it. */
+  /**
+   * Compiles the bake program without blocking the page, where the browser supports it. This
+   * polls instead of using `compileAsync`, whose own poll throws from a timer once the material
+   * is disposed, which happens when the user leaves the page mid-compile.
+   */
   ready() {
-    this.compiled ??= this.renderer
-      .compileAsync(this.scene, new PerspectiveCamera())
-      .then(() => undefined)
-      .catch((error: unknown) => {
+    this.compiled ??= new Promise<void>((resolve) => {
+      const fail = (error: unknown) => {
         console.warn('Asteroid bake shader pre-compile failed; compiling on first use', error)
-      })
+        resolve()
+      }
+      try {
+        const materials = this.renderer.compile(this.scene, new PerspectiveCamera())
+        const parallel = this.renderer.getContext().getExtension('KHR_parallel_shader_compile')
+        const poll = () => {
+          if (this.disposed) return resolve()
+          try {
+            for (const material of materials) {
+              const program = (
+                this.renderer.properties.get(material) as {
+                  currentProgram?: { isReady(): boolean }
+                }
+              ).currentProgram
+              if (!program || program.isReady()) materials.delete(material)
+            }
+          } catch (error) {
+            return fail(error)
+          }
+          if (materials.size === 0) return resolve()
+          window.setTimeout(poll, 10)
+        }
+        if (parallel) poll()
+        else resolve()
+      } catch (error) {
+        fail(error)
+      }
+    })
     return this.compiled
   }
 
@@ -101,6 +131,7 @@ export class AsteroidSurfaceBaker {
   }
 
   dispose() {
+    this.disposed = true
     this.keepOnly([])
     ;(this.mesh.material as { dispose(): void }).dispose()
   }

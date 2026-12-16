@@ -144,7 +144,7 @@
   }
 
   export function downloadScenePng(fileName = 'gas-giant-render.png') {
-    return downloadScenePngFile(renderer, scene, $camera, fileName)
+    return downloadScenePngFile(renderer, scene, $camera, fileName, 2048, 2, true)
   }
 
   export function setCameraView(view: CameraView) {

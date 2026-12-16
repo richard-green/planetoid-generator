@@ -1,8 +1,21 @@
 <script lang="ts">
-  let { error }: { error: unknown } = $props()
+  import { readGpuLog } from '../../utils/gpuDiagnostics'
+
+  let { error, onRetry }: { error: unknown; onRetry?: () => void } = $props()
 
   const title = $derived(error instanceof Error ? error.name : 'Error')
   const description = $derived(error instanceof Error ? error.message : String(error))
+  let copied = $state(false)
+
+  async function copyDiagnostics() {
+    try {
+      await navigator.clipboard.writeText(readGpuLog())
+      copied = true
+      window.setTimeout(() => (copied = false), 2000)
+    } catch (copyError) {
+      console.warn('Could not copy GPU diagnostics', copyError)
+    }
+  }
 </script>
 
 <div class="webgl-failure" role="alert">
@@ -10,6 +23,12 @@
   <div class="webgl-failure-details">
     <p class="webgl-failure-title">WebGL viewport failed: {title}</p>
     <p class="webgl-failure-message">{description}</p>
+    {#if onRetry}
+      <button type="button" class="webgl-failure-retry" onclick={onRetry}>Retry</button>
+    {/if}
+    <button type="button" class="webgl-failure-retry" onclick={copyDiagnostics}>
+      {copied ? 'Copied' : 'Copy diagnostics'}
+    </button>
   </div>
 </div>
 
@@ -49,6 +68,16 @@
     font-size: 0.85rem;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .webgl-failure-retry {
+    margin: 0.8rem 0.3rem 0;
+    border: 1px solid rgba(176, 208, 239, 0.45);
+    border-radius: 10px;
+    padding: 0.4rem 0.9rem;
+    background: rgba(10, 18, 34, 0.95);
+    color: #f0f6ff;
+    cursor: pointer;
   }
 
   .webgl-failure-cross {

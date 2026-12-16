@@ -1,4 +1,14 @@
-import { PerspectiveCamera, Vector2, type Camera, type Scene, type WebGLRenderer } from 'three'
+import {
+  MathUtils,
+  PerspectiveCamera,
+  Vector2,
+  type Camera,
+  type Scene,
+  type WebGLRenderer,
+} from 'three'
+
+// 8192 x 8192 multisampled is already about 1 GB of GPU memory.
+const MAX_EXPORT_DIMENSION = 8192
 
 export function downloadScenePng(
   renderer: WebGLRenderer,
@@ -6,16 +16,23 @@ export function downloadScenePng(
   camera: Camera,
   fileName: string,
   size = 1200,
-  supersample = 1
+  supersample = 1,
+  fitViewport = false
 ) {
   const previousSize = renderer.getSize(new Vector2())
   const previousPixelRatio = renderer.getPixelRatio()
   const previousAspect = camera instanceof PerspectiveCamera ? camera.aspect : undefined
+  const previousFov = camera instanceof PerspectiveCamera ? camera.fov : undefined
 
   // Rendering at size * factor and averaging down anti-aliases shader detail that MSAA cannot.
+  // Bounds the canvas, which is multisampled, so a large export cannot exhaust GPU memory and
+  // take the whole WebGL context down with it.
   const factor = Math.max(
     1,
-    Math.min(Math.round(supersample), Math.floor(renderer.capabilities.maxTextureSize / size))
+    Math.min(
+      Math.round(supersample),
+      Math.floor(Math.min(renderer.capabilities.maxTextureSize, MAX_EXPORT_DIMENSION) / size)
+    )
   )
 
   try {
@@ -24,6 +41,15 @@ export function downloadScenePng(
 
     if (camera instanceof PerspectiveCamera) {
       camera.aspect = 1
+      // The vertical FOV is fixed, so squaring a wide viewport would crop the sides. Widen the FOV
+      // so the square covers everything visible horizontally in the viewport.
+      if (fitViewport && previousFov !== undefined && previousAspect && previousAspect > 1) {
+        camera.fov =
+          2 *
+          MathUtils.radToDeg(
+            Math.atan(Math.tan(MathUtils.degToRad(previousFov / 2)) * previousAspect)
+          )
+      }
       camera.updateProjectionMatrix()
     }
 
@@ -53,6 +79,7 @@ export function downloadScenePng(
 
     if (camera instanceof PerspectiveCamera && previousAspect !== undefined) {
       camera.aspect = previousAspect
+      if (previousFov !== undefined) camera.fov = previousFov
       camera.updateProjectionMatrix()
     }
 

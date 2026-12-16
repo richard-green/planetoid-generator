@@ -11,6 +11,7 @@
     type PresetListItem,
   } from '../lib/components/Controls/PresetManager.svelte'
   import { registerSettingsAutomation } from '../lib/automation'
+  import { setDiagnosticSettings } from '../lib/utils/gpuDiagnostics'
   import type { CameraView } from '../lib/utils/cameraView'
   import { downloadPresetJson } from '../lib/utils/downloadJson'
   import { fileTimestamp } from '../lib/utils/fileTimestamp'
@@ -83,6 +84,8 @@
   $effect(() => {
     if (import.meta.env.DEV) reportMissingSettingControls(schema, 'Star', document)
   })
+
+  $effect(() => setDiagnosticSettings(() => $state.snapshot(star)))
 
   $effect(() =>
     registerSettingsAutomation(

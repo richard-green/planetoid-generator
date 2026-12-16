@@ -37,22 +37,28 @@ export const PlanetoidViewModeLabels: Record<PlanetoidViewMode, string> = {
   cloudNormal: 'Cloud normal map',
 }
 
-export const DustCloudStyleNames = [
-  'wisps',
-  'worley',
-  'cumulonimbus',
-  'storm',
-  'stormWorley',
-] as const
+// Independent cloud layers; each weight is that layer's strength, not a share of a normalised mix.
+export const DustCloudStyleNames = ['cumulus', 'stratus', 'cirrus', 'cyclones'] as const
 export type DustCloudStyle = (typeof DustCloudStyleNames)[number]
 export type DustCloudWeights = Record<DustCloudStyle, number>
 export const DustCloudStyleLabels: Record<DustCloudStyle, string> = {
-  wisps: 'Wisps',
-  worley: 'Worley cells',
-  cumulonimbus: 'Cumulonimbus',
-  storm: 'Storm system',
-  stormWorley: 'Storm + Worley',
+  cumulus: 'Cumulus',
+  stratus: 'Stratus',
+  cirrus: 'Cirrus',
+  cyclones: 'Cyclones',
 }
+
+// Styles from the pre-layered cloud model, still accepted in saved presets and CLI input.
+const LegacyDustCloudStyleMapping = {
+  wisps: { stratus: 1, cirrus: 0.6 },
+  worley: { cumulus: 1 },
+  cumulonimbus: { cumulus: 1, stratus: 0.3 },
+  storm: { cyclones: 1, stratus: 0.5 },
+  stormWorley: { cyclones: 1, cumulus: 1 },
+} as const satisfies Record<string, Partial<DustCloudWeights>>
+const LegacyDustCloudStyleNames = Object.keys(LegacyDustCloudStyleMapping) as Array<
+  keyof typeof LegacyDustCloudStyleMapping
+>
 
 export type PlanetoidPresetExcludedKey = 'seed' | 'normalTextureSize' | 'colorTextureSize'
 
@@ -92,6 +98,9 @@ export type PlanetoidSettings = {
   dustCloudFrequency: number
   dustCloudSwirliness: number
   dustCloudCoriolis: number
+  dustCloudBanding: number
+  dustCloudStormCount: number
+  dustCloudStormSize: number
   dustCloudNormalStrength: number
   atmospherePalette: AtmospherePaletteName
   atmosphereIntensity: number
@@ -192,11 +201,10 @@ export const DefaultValues: PlanetoidSettings = {
   colorSwirlLacunarity: 2,
   dustCloudCoverage: 0.4,
   dustCloudWeights: {
-    wisps: 1,
-    worley: 0,
-    cumulonimbus: 0,
-    storm: 0,
-    stormWorley: 0,
+    cumulus: 0.8,
+    stratus: 0.5,
+    cirrus: 0.4,
+    cyclones: 0.5,
   },
   dustCloudPalette: 'silicate',
   dustCloudOpacity: 0.68,
@@ -204,6 +212,9 @@ export const DefaultValues: PlanetoidSettings = {
   dustCloudFrequency: 1,
   dustCloudSwirliness: 0.65,
   dustCloudCoriolis: 0.8,
+  dustCloudBanding: 0.6,
+  dustCloudStormCount: 3,
+  dustCloudStormSize: 1,
   dustCloudNormalStrength: 1.2,
   atmospherePalette: 'terran',
   atmosphereIntensity: 1.2,
@@ -243,8 +254,29 @@ export const DefaultValues: PlanetoidSettings = {
   triangleDetail: 15,
 }
 
+/** Rewrites legacy style weights (wisps, worley, ...) as layer weights; other input is untouched. */
+function migrateLegacyDustCloudWeights(raw: Record<string, unknown>): Record<string, unknown> {
+  const legacyNames = LegacyDustCloudStyleNames.filter((name) => name in raw)
+  if (legacyNames.length === 0) return raw
+
+  const migrated: Record<string, unknown> = Object.fromEntries(
+    DustCloudStyleNames.map((style) => [style, 0])
+  )
+  for (const name of legacyNames) {
+    const weight = raw[name]
+    if (typeof weight !== 'number' || !Number.isFinite(weight)) continue
+    for (const [style, factor] of Object.entries(LegacyDustCloudStyleMapping[name])) {
+      migrated[style] = Math.max(migrated[style] as number, clamp(weight, 0, 1) * factor)
+    }
+  }
+  for (const style of DustCloudStyleNames) {
+    if (style in raw) migrated[style] = raw[style]
+  }
+  return migrated
+}
+
 function sanitizeDustCloudWeights(value: unknown, fallback: DustCloudWeights): DustCloudWeights {
-  const raw = toRecord(value)
+  const raw = migrateLegacyDustCloudWeights(toRecord(value))
   if (!DustCloudStyleNames.some((style) => style in raw)) return { ...fallback }
 
   return Object.fromEntries(
@@ -258,16 +290,17 @@ function sanitizeDustCloudWeights(value: unknown, fallback: DustCloudWeights): D
   ) as DustCloudWeights
 }
 
-/** Accepts `wisps=1,worley=0.5` (unlisted styles are 0) or a bare style name meaning weight 1. */
+/** Accepts `cumulus=1,cirrus=0.5` (unlisted layers are 0) or a bare layer name meaning weight 1. Legacy style names are migrated. */
 function parseDustCloudWeights(text: string): DustCloudWeights {
-  const weights = Object.fromEntries(
-    DustCloudStyleNames.map((style) => [style, 0])
-  ) as DustCloudWeights
+  const parsed: Record<string, number> = {}
 
   // Windows npm/npx shims turn commas into spaces, so accept either as a separator.
   for (const part of text.split(/[\s,]+/).filter(Boolean)) {
     const [name, rawWeight = '1'] = part.split('=').map((token) => token.trim())
-    if (!DustCloudStyleNames.includes(name as DustCloudStyle)) {
+    const known =
+      DustCloudStyleNames.includes(name as DustCloudStyle) ||
+      LegacyDustCloudStyleNames.includes(name as (typeof LegacyDustCloudStyleNames)[number])
+    if (!known) {
       throw new Error(
         `Unknown dust-cloud style "${name}". Expected: ${DustCloudStyleNames.join(', ')}`
       )
@@ -278,10 +311,13 @@ function parseDustCloudWeights(text: string): DustCloudWeights {
         `Dust-cloud weight for ${name} must be between 0 and 1. Received: ${rawWeight}`
       )
     }
-    weights[name as DustCloudStyle] = weight
+    parsed[name] = weight
   }
 
-  return weights
+  const migrated = migrateLegacyDustCloudWeights(parsed)
+  return Object.fromEntries(
+    DustCloudStyleNames.map((style) => [style, (migrated[style] as number | undefined) ?? 0])
+  ) as DustCloudWeights
 }
 
 export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSection> = {
@@ -576,6 +612,34 @@ export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSe
     cliFlag: '--dust-cloud-coriolis',
     section: 'dustClouds',
     min: 0,
+    max: 2,
+    step: 0.05,
+  },
+  dustCloudBanding: {
+    kind: 'number',
+    label: 'Circulation banding',
+    cliFlag: '--dust-cloud-banding',
+    section: 'dustClouds',
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  dustCloudStormCount: {
+    kind: 'number',
+    label: 'Cyclone count',
+    cliFlag: '--dust-cloud-storm-count',
+    section: 'dustClouds',
+    min: 0,
+    max: 8,
+    step: 1,
+    integer: true,
+  },
+  dustCloudStormSize: {
+    kind: 'number',
+    label: 'Cyclone size',
+    cliFlag: '--dust-cloud-storm-size',
+    section: 'dustClouds',
+    min: 0.4,
     max: 2,
     step: 0.05,
   },
@@ -919,7 +983,8 @@ export function sanitizePlanetoidSettings(input: unknown): PlanetoidSettings {
   const migratedRaw =
     raw.dustCloudWeights === undefined &&
     typeof legacyStyle === 'string' &&
-    DustCloudStyleNames.includes(legacyStyle as DustCloudStyle)
+    (DustCloudStyleNames.includes(legacyStyle as DustCloudStyle) ||
+      LegacyDustCloudStyleNames.includes(legacyStyle as (typeof LegacyDustCloudStyleNames)[number]))
       ? { ...raw, dustCloudWeights: { [legacyStyle]: 1 } }
       : raw
 

@@ -539,11 +539,7 @@ export function buildAsteroidCliCommand(
   sceneSettings: SceneSettings = DefaultAsteroidSceneValues
 ) {
   const sanitizedSettings = sanitizeAsteroidSettings(settings)
-  const args = toCliArgs(
-    AsteroidSchema,
-    { ...sceneSettings, ...sanitizedSettings },
-    ['seed']
-  )
+  const args = toCliArgs(AsteroidSchema, { ...sceneSettings, ...sanitizedSettings }, ['seed'])
   if (camera) args.push(...cameraViewCliArgs(camera))
   args.push(
     AsteroidSchema.seed.cliFlag,

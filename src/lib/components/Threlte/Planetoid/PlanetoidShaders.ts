@@ -66,11 +66,14 @@ export const fragmentShader = `
   uniform float uColorSwirlPersistence;
   uniform float uColorSwirlLacunarity;
   uniform float uDustCloudCoverage;
-  uniform float uDustCloudWeights[5];
+  uniform float uDustCloudWeights[4];
   uniform float uDustCloudOpacity;
   uniform float uDustCloudFrequency;
   uniform float uDustCloudSwirliness;
   uniform float uDustCloudCoriolis;
+  uniform float uDustCloudBanding;
+  uniform int uDustCloudStormCount;
+  uniform float uDustCloudStormSize;
   uniform float uDustCloudRelief;
   uniform float uTextureScale;
   uniform int uEnableCraters;
@@ -201,27 +204,6 @@ export const fragmentShader = `
     }
 
     return value / max(1e-6, total);
-  }
-
-  vec3 applySeededVortex(vec3 position, vec3 seed, float salt, float strength) {
-    vec3 center = normalize(vec3(
-      hash11(seed.x + salt * 13.1),
-      hash11(seed.y + salt * 29.7),
-      hash11(seed.z + salt * 47.3)
-    ) * 2.0 - 1.0);
-    float radius = acos(clamp(dot(position, center), -1.0, 1.0));
-    vec3 tangent = cross(center, position);
-    float tangentLength = length(tangent);
-
-    if (tangentLength > 1e-4) {
-      float direction = (hash11(seed.y + salt * 61.1) < 0.5) ? -1.0 : 1.0;
-      float width = mix(4.0, 12.0, hash11(seed.z + salt * 83.9));
-      float variation = mix(0.6, 1.35, hash11(seed.x + salt * 97.3));
-      float offset = direction * strength * variation * exp(-radius * radius * width);
-      position = normalize(position + tangent / tangentLength * offset);
-    }
-
-    return position;
   }
 
   // Sine-free hash (Dave Hoskins) so large seed offsets keep full precision.
@@ -902,26 +884,59 @@ export const fragmentShader = `
     return mix(terrainHeight, iceHeight, iceMargin.x) + marginRelief + debugGuideRaise;
   }
 
-  // Returns x = signed cloud field, y = fine detail, z = final alpha, w = coverage mask.
-  // lumps is a mid-frequency field kept decorrelated from the palette input so it can
-  // add albedo variation without cancelling the palette's own density ramp.
-  vec4 dustCloudSample(vec2 uv, out float lumps) {
-    uv = wrapSurfaceUv(uv);
+  vec3 rotateAroundAxis(vec3 p, vec3 axis, float angle) {
+    float c = cos(angle);
+    float s = sin(angle);
+    return p * c + cross(axis, p) * s + axis * dot(axis, p) * (1.0 - c);
+  }
 
-    float weightWisps = max(0.0, uDustCloudWeights[0]);
-    float weightWorley = max(0.0, uDustCloudWeights[1]);
-    float weightCumulonimbus = max(0.0, uDustCloudWeights[2]);
-    float weightStorm = max(0.0, uDustCloudWeights[3]);
-    float weightStormWorley = max(0.0, uDustCloudWeights[4]);
-    float totalWeight = weightWisps + weightWorley + weightCumulonimbus + weightStorm + weightStormWorley;
-    if (totalWeight < 0.0001) {
-      weightWisps = 1.0;
-      totalWeight = 1.0;
+  // Perlin fBm in roughly [-1, 1]. Gradient noise gives the soft, irregular masses clouds
+  // need; the sine-product noise used elsewhere is too lattice-regular for them.
+  float cloudFbm(vec3 p, int octaves) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    float total = 0.0;
+
+    for (int i = 0; i < octaves * uOne; i++) {
+      value += perlin3(p) * amplitude;
+      total += amplitude;
+      p = p * 2.03 + vec3(17.1, 31.7, 9.3);
+      amplitude *= 0.5;
     }
+
+    return clamp(value / max(1e-6, total) * 1.7, -1.0, 1.0);
+  }
+
+  float cloudGauss(float x, float center, float width) {
+    float t = (x - center) / width;
+    return exp(-t * t);
+  }
+
+  // Zonal circulation in [-1, 1]: wet equatorial belt, dry subtropics, cloudy mid-latitude
+  // storm tracks and hazy polar caps. latitude is in radians; scale shifts the band edges.
+  float cloudCirculation(float latitude, float scale) {
+    float a = abs(latitude) / scale;
+    float wet =
+      0.9 * cloudGauss(a, 0.0, 0.2) +
+      1.0 * cloudGauss(a, 0.9, 0.26) +
+      0.45 * cloudGauss(a, 1.4, 0.2);
+    float dry = 0.95 * cloudGauss(a, 0.5, 0.15);
+    return clamp((wet - dry - 0.3) * 1.3, -1.0, 1.0);
+  }
+
+  // Layered atmosphere. Returns x = palette value in [-1, 1], y = cloud thickness in [0, 1]
+  // (smooth, no hard coverage edge), z = final alpha, w = coverage mask.
+  // shade is a light-independent self-shadowing term in [-1, 1], kept separate from the
+  // palette value so it can add albedo variation without cancelling the palette ramp.
+  //
+  // Pipeline: turbulent advection -> latitude-dependent zonal jets (shear) -> cyclone
+  // vortices wind the flow into spirals -> independent cumulus / stratus / cirrus decks and
+  // dedicated cyclone density are stacked low to high.
+  vec4 dustCloudSample(vec2 uv, out float shade) {
+    uv = wrapSurfaceUv(uv);
 
     float theta = uv.x * TAU;
     float phi = uv.y * PI;
-
     vec3 spherePos = vec3(
       sin(phi) * cos(theta),
       cos(phi),
@@ -929,140 +944,185 @@ export const fragmentShader = `
     );
 
     vec3 seed = uSeed;
-
-    float warpX = fractalNoise(spherePos * 7.3 + seed * 0.43 + vec3(13.1, 37.2, 73.8));
-    float warpY = fractalNoise(spherePos * 6.7 + seed * 0.57 + vec3(29.4, 11.8, 47.3));
-    float warpZ = fractalNoise(spherePos * 8.1 + seed * 0.49 + vec3(41.7, 59.6, 19.5));
-    float swirlStrength = 0.22 * uSwirliness;
-    vec3 warpedSpherePos = normalize(spherePos + vec3(warpX, warpY, warpZ) * swirlStrength);
-
-    vec3 remappedPos = vec3(
-      dot(warpedSpherePos, vec3(0.00, 0.83, 0.56)),
-      dot(warpedSpherePos, vec3(0.56, 0.00, 0.83)),
-      dot(warpedSpherePos, vec3(0.83, 0.56, 0.00))
-    );
-
-    float coverage = uDustCloudCoverage;
     float frequency = max(0.05, uDustCloudFrequency);
-    float cloudSwirliness = uDustCloudSwirliness;
-    float coriolis = spherePos.y * uDustCloudCoriolis;
-    vec3 cloudWarp = vec3(
-      fractalNoise(remappedPos * (frequency * 2.4) + seed * 0.91 + vec3(13.1, 37.2, 73.8)),
-      fractalNoise(remappedPos * (frequency * 2.1) + seed * 1.17 + vec3(29.4, 11.8, 47.3)),
-      fractalNoise(remappedPos * (frequency * 2.7) + seed * 1.03 + vec3(41.7, 59.6, 19.5))
-    );
-    vec3 eastward = vec3(-spherePos.z, 0.0, spherePos.x);
-    vec3 cloudPosition = normalize(
-      spherePos + cloudWarp * (0.16 * cloudSwirliness) + eastward * (0.12 * coriolis * cloudSwirliness)
-    );
-    if (weightStorm + weightStormWorley > 0.0) {
-      float vortexStrength = 0.26 * cloudSwirliness;
-      cloudPosition = applySeededVortex(cloudPosition, seed, 1.0, vortexStrength);
-      cloudPosition = applySeededVortex(cloudPosition, seed, 2.0, vortexStrength);
-      cloudPosition = applySeededVortex(cloudPosition, seed, 3.0, vortexStrength);
-    }
-    float cloudMacro = fractalNoise(cloudPosition * (1.5 * frequency) + seed * 1.23 + vec3(31.7, 19.3, 47.1));
-    float cloudShape = fractalNoise(cloudPosition * (5.2 * frequency) + seed * 1.37 + vec3(37.1, 11.9, 53.7));
-    float cloudDetail = fractalNoise(cloudPosition * (19.0 * frequency) + seed * 1.91 + vec3(7.3, 61.1, 29.5));
-    float cloudWisps = fractalNoise(cloudPosition * (43.0 * frequency) + seed * 2.13 + vec3(23.7, 41.3, 5.9));
-    float cloudMass = cloudMacro * 0.58 + cloudShape * 0.42;
-    float cloudDetailGate = smoothstep(-0.36, 0.32, cloudMass);
-    float cloudFine = cloudDetail * 0.72 + cloudWisps * 0.28;
-    float wispField = cloudMass + cloudFine * mix(0.06, 0.24, cloudDetailGate);
+    float coriolis = uDustCloudCoriolis;
+    float cumulusWeight = clamp(uDustCloudWeights[0], 0.0, 1.0);
+    float stratusWeight = clamp(uDustCloudWeights[1], 0.0, 1.0);
+    float cirrusWeight = clamp(uDustCloudWeights[2], 0.0, 1.0);
+    float cycloneWeight = clamp(uDustCloudWeights[3], 0.0, 1.0);
 
-    float worleyField = 0.0;
-    float worleyErosion = 0.0;
-    float worleyBillow = 0.481;
-    if (weightWorley + weightCumulonimbus + weightStorm + weightStormWorley > 0.0) {
-      float worleyBase = worleyFbm(
-        cloudPosition * (2.6 * frequency) + seed * 1.53 + vec3(51.3, 9.7, 77.1),
-        2.15,
-        0.52
-      );
-      float worleyFine = worleyFbm(
-        cloudPosition * (7.4 * frequency) + seed * 1.87 + vec3(5.9, 63.7, 21.3),
-        2.3,
-        0.5
-      );
-      worleyBillow = clamp(worleyBase * 0.76 + worleyFine * 0.24, 0.0, 1.0);
-      worleyField = (worleyBillow - 0.481) * 2.65;
-      worleyErosion = (worleyFine - 0.481) * 2.0;
-    }
+    // Turbulent advection: large eddies that make band edges meander.
+    vec3 turbulence = vec3(
+      cloudFbm(spherePos * (1.8 * frequency) + seed * 0.91 + vec3(13.1, 37.2, 73.8), 3),
+      cloudFbm(spherePos * (1.8 * frequency) + seed * 1.17 + vec3(29.4, 11.8, 47.3), 3),
+      cloudFbm(spherePos * (1.8 * frequency) + seed * 1.03 + vec3(41.7, 59.6, 19.5), 3)
+    );
+    vec3 advected = normalize(spherePos + turbulence * (0.14 * uDustCloudSwirliness));
 
-    float stormField = 0.0;
-    if (weightStorm + weightStormWorley > 0.0) {
-      float stormCoverage = clamp(0.36 + cloudMass * 0.16 + cloudFine * 0.04, 0.0, 0.48);
-      for (int stormIndex = 0; stormIndex < 6 * uOne; stormIndex++) {
-        float stormId = float(stormIndex);
-        vec3 stormCenter = normalize(vec3(
-          hash11(seed.x + 19.1 + stormId * 17.1),
-          hash11(seed.y + 43.7 + stormId * 29.7),
-          hash11(seed.z + 71.3 + stormId * 41.3)
-        ) * 2.0 - 1.0);
-        vec3 stormReference = (abs(stormCenter.y) < 0.95) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-        vec3 stormEast = normalize(cross(stormReference, stormCenter));
-        vec3 stormNorth = cross(stormCenter, stormEast);
-        float angularDistance = acos(clamp(dot(cloudPosition, stormCenter), -1.0, 1.0));
-        float stormAngle = atan(dot(cloudPosition, stormNorth), dot(cloudPosition, stormEast));
-        float largeStormRadius = mix(0.22, 0.36, hash11(seed.x + stormId * 47.9));
-        float smallStormRadius = mix(0.07, 0.18, hash11(seed.y + stormId * 53.1));
-        float stormRadius = (stormIndex < 2) ? largeStormRadius : smallStormRadius;
-        float boundaryNoise = cloudMacro * 0.24 + cloudShape * 0.24 + cloudFine * 0.12 + worleyField * 0.18;
-        float warpedDistance = angularDistance + boundaryNoise * stormRadius;
-        float stormEnvelope = 1.0 - smoothstep(stormRadius * 0.3, stormRadius, warpedDistance);
-        float swirlChance = step(0.58, hash11(seed.z + stormId * 61.7));
-        float swirlBand = 0.5 + 0.5 * sin(
-          stormAngle * mix(2.0, 5.0, hash11(seed.x + stormId * 67.3)) +
-          angularDistance * mix(14.0, 38.0, hash11(seed.y + stormId * 73.9)) +
-          cloudDetail * 2.2
-        );
-        float billowShape = clamp(0.53 + cloudMass * 0.22 + cloudFine * 0.16 + worleyField * 0.14, 0.0, 1.0);
-        float stormShape = mix(billowShape, swirlBand, swirlChance);
-        float stormStrength = mix(0.82, 1.0, hash11(seed.x + stormId * 79.1));
-        stormCoverage = max(stormCoverage, stormEnvelope * stormShape * stormStrength);
+    float latitude = asin(clamp(advected.y, -1.0, 1.0));
+    float bandScale = mix(0.88, 1.12, hash11(seed.x + 3.7));
+    float circulation = cloudCirculation(latitude, bandScale) * uDustCloudBanding;
+
+    // Zonal jets: rotating each latitude by a different amount shears the field into
+    // east-west bands. Rotation about the polar axis keeps the texture seamless.
+    float jetPhaseA = hash11(seed.y + 5.1) * TAU;
+    float jetPhaseB = hash11(seed.z + 9.3) * TAU;
+    float jet = sin(latitude * 4.0 + jetPhaseA) * 0.8 + sin(latitude * 7.0 + jetPhaseB) * 0.3;
+    vec3 flow = rotateAroundAxis(advected, vec3(0.0, 1.0, 0.0), jet * coriolis * 0.45);
+
+    // Cyclones: each winds the flow around a centre (so every layer spirals into it) and
+    // contributes its own density with log-spiral arms, an eyewall ring and a clear eye.
+    float stormDensity = 0.0;
+    float stormShade = 0.0;
+    float eyeClear = 0.0;
+    if (cycloneWeight > 0.001 && uDustCloudStormCount > 0) {
+      for (int i = 0; i < 8 * uOne; i++) {
+        if (i < uDustCloudStormCount) {
+          float id = float(i);
+          float hemisphere = (hash11(seed.x + 11.3 + id * 7.7) < 0.5) ? -1.0 : 1.0;
+          float centerY = hemisphere * mix(0.18, 0.78, hash11(seed.y + 23.1 + id * 13.9));
+          float centerLon = hash11(seed.z + 37.7 + id * 19.3) * TAU;
+          float ring = sqrt(1.0 - centerY * centerY);
+          vec3 center = vec3(ring * cos(centerLon), centerY, ring * sin(centerLon));
+          vec3 east = normalize(vec3(-center.z, 0.0, center.x));
+          vec3 north = cross(center, east);
+          float radius = mix(0.2, 0.42, hash11(seed.x + 51.3 + id * 29.1)) * uDustCloudStormSize;
+          if (i == 0) radius *= 1.35;
+
+          float dist = acos(clamp(dot(flow, center), -1.0, 1.0));
+          float ragged = perlin3(flow * 6.0 + seed * 0.7 + vec3(id * 11.0, 3.7, 8.1));
+          float d = dist + ragged * radius * 0.22;
+          float angle = atan(dot(flow, north), dot(flow, east));
+          float arms = floor(mix(2.0, 5.0, hash11(seed.y + 67.1 + id * 3.3)));
+          float tightness = 1.5 + 1.2 * coriolis;
+          // Hemisphere flips the handedness: cyclonic rotation is mirrored north to south.
+          float phase = arms * (hemisphere * angle + tightness * log(max(d, 0.02) / radius));
+          float arm = 0.5 + 0.5 * cos(phase);
+
+          float envelope = 1.0 - smoothstep(0.55 * radius, 1.2 * radius, d);
+          float eyeEdge = smoothstep(0.04 * radius, 0.2 * radius, d);
+          float wallOffset = (d - 0.24 * radius) / (0.12 * radius);
+          float wall = exp(-wallOffset * wallOffset);
+          float body = envelope * mix(0.38, 1.0, smoothstep(0.25, 0.8, arm)) * mix(0.06, 1.0, eyeEdge);
+          float density = max(body, wall * envelope);
+
+          if (density > stormDensity) {
+            stormDensity = density;
+            stormShade = (arm - 0.5) * 2.0;
+          }
+          eyeClear = max(eyeClear, (1.0 - eyeEdge) * envelope);
+
+          float winding = 1.0 - smoothstep(0.0, 2.3 * radius, dist);
+          flow = rotateAroundAxis(flow, center, hemisphere * cycloneWeight * 1.7 * winding * winding);
+        }
       }
-      float stormInterior = smoothstep(0.4, 0.66, stormCoverage);
-      float stormMidDetail = cloudShape * 0.24 + worleyField * 0.24;
-      float stormFineDetail = cloudFine * 0.2 + worleyErosion * 0.12;
-      float stormDetail = stormInterior * (stormMidDetail + stormFineDetail);
-      stormField = stormCoverage * 2.2 - 0.82 + stormDetail;
     }
 
-    float worleyCloudField = mix(worleyField, wispField, 0.18);
-    float cumulonimbusField = wispField * 0.18 + worleyField * 0.62 + cloudMacro * 0.2 - abs(worleyErosion) * 0.12;
-    float stormCloudField = stormField - abs(worleyErosion) * 0.08;
-    float stormCellMask = smoothstep(-0.35, 0.35, worleyField);
-    float stormWorleyField = stormField * mix(0.2, 1.8, stormCellMask);
-    float cloudField = (
-      weightWisps * wispField +
-      weightWorley * worleyCloudField +
-      weightCumulonimbus * cumulonimbusField +
-      weightStorm * stormCloudField +
-      weightStormWorley * stormWorleyField
-    ) / totalWeight;
+    vec3 cloudPos = flow * frequency;
+    float macro = cloudFbm(cloudPos * 1.6 + seed * 1.23 + vec3(31.7, 19.3, 47.1), 3);
+    float weather = circulation * 0.75 + macro * 0.6;
+    float threshold = mix(0.5, -0.6, uDustCloudCoverage);
+    float eyeGate = 1.0 - 0.9 * eyeClear * cycloneWeight;
 
-    float threshold = mix(0.76, -0.3, coverage);
-    threshold -= 0.06 * (weightStorm + weightStormWorley) / totalWeight;
-    float coverageMask = smoothstep(threshold, threshold + 0.2, cloudField);
-    float stormWorleyShare = weightStormWorley / totalWeight;
-    float cellThreshold = mix(0.2, -0.45, coverage);
-    float cellEdge = mix(0.55, -0.15, coverage);
-    coverageMask *= mix(1.0, smoothstep(cellThreshold, cellEdge, worleyField), stormWorleyShare);
-    float cloudAlpha = coverageMask * uDustCloudOpacity;
+    // Cumulus: Perlin-Worley billows, strongest in convective belts, rims eroded by finer cells.
+    float cumulusCover = 0.0;
+    float cumulusThick = 0.0;
+    float cumulusValue = 0.0;
+    float cumulusShade = 0.0;
+    if (cumulusWeight > 0.001) {
+      float perlinBase = cloudFbm(cloudPos * 3.4 + seed * 1.37 + vec3(37.1, 11.9, 53.7), 4);
+      float billow = worleyFbm(cloudPos * 3.0 + seed * 1.53 + vec3(51.3, 9.7, 77.1), 2.15, 0.5);
+      float erosion = worleyFbm(cloudPos * 9.0 + seed * 1.87 + vec3(5.9, 63.7, 21.3), 2.3, 0.5);
+      float puff = (billow - 0.48) * 1.7 + perlinBase * 0.4 + (erosion - 0.48) * 0.35;
+      float field = puff + weather * 0.8;
+      cumulusCover = smoothstep(threshold, threshold + 0.28, field) * cumulusWeight * eyeGate;
+      cumulusThick = clamp((field - threshold) / 0.6, 0.0, 1.0);
+      cumulusShade = clamp((billow - 0.48) * 3.0 + perlinBase * 0.3, -1.0, 1.0);
+      cumulusValue = clamp(mix(-0.2, 0.85, cumulusThick) + cumulusShade * 0.22, -1.0, 1.0);
+    }
 
-    lumps = fractalNoise(cloudPosition * (13.0 * frequency) + seed * 2.71 + vec3(67.3, 5.1, 89.7));
+    // Stratus: wide soft sheets stretched along the flow, with frontal bands at mid-latitudes.
+    float stratusCover = 0.0;
+    float stratusThick = 0.0;
+    float stratusValue = 0.0;
+    float stratusShade = 0.0;
+    if (stratusWeight > 0.001) {
+      vec3 sheetPos = vec3(cloudPos.x * 1.1, cloudPos.y * 3.0, cloudPos.z * 1.1);
+      float sheet = cloudFbm(sheetPos * 1.4 + seed * 1.61 + vec3(19.9, 7.7, 43.3), 4);
+      vec3 streakPos = vec3(cloudPos.x * 2.6, cloudPos.y * 9.0, cloudPos.z * 2.6);
+      float streak = cloudFbm(streakPos + seed * 1.77 + vec3(3.1, 59.3, 27.7), 3);
+      float frontPhase = hash11(seed.x + 8.8) * TAU;
+      float front = 1.0 - abs(sin(latitude * 5.0 + macro * 2.4 + frontPhase));
+      float midLatitudes = cloudGauss(abs(latitude), 0.85, 0.4);
+      float field = sheet * 0.55 + streak * 0.2 + weather * 0.7 + (front - 0.5) * 0.45 * midLatitudes * uDustCloudBanding;
+      stratusCover = smoothstep(threshold - 0.12, threshold + 0.5, field) * stratusWeight * eyeGate;
+      stratusThick = clamp((field - threshold) / 1.1, 0.0, 1.0);
+      stratusValue = mix(-0.4, 0.35, stratusThick);
+      stratusShade = streak * 0.6;
+    }
 
-    return vec4(cloudField, cloudDetail, cloudAlpha, coverageMask);
+    // Cyclone deck: dense spiral cloud with its own relief; the eye stays clear.
+    float stormCover = 0.0;
+    float stormThick = 0.0;
+    float stormValue = 0.0;
+    if (stormDensity > 0.001) {
+      float stormNoise = cloudFbm(cloudPos * 5.0 + seed * 2.21 + vec3(9.3, 71.1, 33.7), 4);
+      float field = stormDensity * (0.85 + 0.3 * stormNoise);
+      stormCover = smoothstep(0.08, 0.3, field) * cycloneWeight;
+      stormThick = clamp(field, 0.0, 1.0);
+      stormValue = mix(0.15, 1.0, stormThick);
+    }
+
+    // Cirrus: thin anisotropic ice filaments aligned with the jets, the highest deck.
+    float cirrusCover = 0.0;
+    float cirrusValue = 0.0;
+    float cirrusThick = 0.0;
+    if (cirrusWeight > 0.001) {
+      vec3 filamentPos = vec3(cloudPos.x * 0.6, cloudPos.y * 9.0, cloudPos.z * 0.6);
+      float filament = cloudFbm(filamentPos + seed * 2.03 + vec3(7.7, 23.1, 61.9), 4);
+      vec3 fiberPos = vec3(cloudPos.x * 1.6, cloudPos.y * 24.0, cloudPos.z * 1.6);
+      float fiber = cloudFbm(fiberPos + seed * 2.39 + vec3(41.1, 3.3, 17.7), 3);
+      float streaks = smoothstep(0.5, 0.95, 1.0 - abs(filament)) * (0.65 + 0.35 * fiber);
+      float field = streaks + macro * 0.3 + weather * 0.25 - 0.3;
+      float cirrusThreshold = mix(0.5, -0.1, uDustCloudCoverage);
+      cirrusCover = smoothstep(cirrusThreshold, cirrusThreshold + 0.35, field) * 0.75 * cirrusWeight;
+      cirrusThick = clamp((field - cirrusThreshold) / 0.7, 0.0, 1.0);
+      cirrusValue = 0.5 + 0.3 * fiber;
+    }
+
+    // Stack low to high. Cirrus darkens the decks beneath it as a stand-in for its shadow.
+    float lowCover = 1.0 - (1.0 - cumulusCover) * (1.0 - stratusCover) * (1.0 - stormCover);
+    float value = -0.25;
+    value = mix(value, cumulusValue, cumulusCover);
+    value = mix(value, stratusValue, stratusCover);
+    value = mix(value, stormValue, stormCover);
+    value -= cirrusCover * lowCover * 0.22;
+    value = mix(value, cirrusValue, cirrusCover);
+
+    float totalCover = 1.0 - (1.0 - lowCover) * (1.0 - cirrusCover);
+    float shadeWeight = cumulusCover + stratusCover + stormCover + cirrusCover;
+    shade = (cumulusShade * cumulusCover + stratusShade * stratusCover + stormShade * stormCover) /
+      max(shadeWeight, 1e-3);
+
+    float thickness = clamp(
+      cumulusThick * cumulusWeight +
+      stratusThick * stratusWeight * 0.5 +
+      stormThick * cycloneWeight +
+      cirrusThick * cirrusWeight * 0.25,
+      0.0,
+      1.0
+    );
+
+    return vec4(clamp(value, -1.0, 1.0), thickness, totalCover * uDustCloudOpacity, totalCover);
   }
 
-  // Pseudo-height of the dust layer, used to derive the cloud normal map. The hard
+  // Pseudo-height of the cloud layer, used to derive the cloud normal map. The hard
   // coverage edge is deliberately excluded: its one-texel cliff would swamp the
   // gradient and shade the whole layer black.
   float dustCloudHeight(vec2 uv) {
-    float lumps;
-    vec4 cloud = dustCloudSample(uv, lumps);
-    float body = clamp(cloud.x * 0.5 + 0.5, 0.0, 1.0);
-    return body * 0.85 + cloud.y * 0.08;
+    float shade;
+    vec4 cloud = dustCloudSample(uv, shade);
+    return cloud.y * 0.9 + (shade * 0.5 + 0.5) * 0.12;
   }
 
   void main() {
@@ -1148,7 +1208,7 @@ export const fragmentShader = `
     {
       float lumps;
       vec4 cloud = dustCloudSample(uv, lumps);
-      vec3 cloudColor = mapToPalette(clamp(cloud.x * 0.72 + cloud.y * 0.35, -1.0, 1.0));
+      vec3 cloudColor = mapToPalette(clamp(cloud.x, -1.0, 1.0));
 
       // Light-independent self-shading. Lambert's cosine is flat at its maximum, so
       // normal-map relief only reads near the terminator; baking shading into the

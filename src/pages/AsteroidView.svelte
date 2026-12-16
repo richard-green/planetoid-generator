@@ -36,6 +36,7 @@
   import RenderViewport from '../lib/components/Threlte/RenderViewport.svelte'
   import WebGLFailure from '../lib/components/Threlte/WebGLFailure.svelte'
   import { registerSettingsAutomation } from '../lib/automation'
+  import { setDiagnosticSettings } from '../lib/utils/gpuDiagnostics'
   import type { CameraView } from '../lib/utils/cameraView'
   import { fileTimestamp as getTimestamp } from '../lib/utils/fileTimestamp'
   import { downloadPresetJson } from '../lib/utils/downloadJson'
@@ -287,6 +288,13 @@
       window.alert('Could not save asteroid presets to browser storage.')
     }
   })
+
+  $effect(() =>
+    setDiagnosticSettings(() => ({
+      settings: $state.snapshot(asteroid),
+      scene: $state.snapshot(sceneSettings),
+    }))
+  )
 
   $effect(() =>
     registerSettingsAutomation(

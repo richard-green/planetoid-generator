@@ -28,6 +28,7 @@
     createPlanetoidDustCloudTexture,
     createPlanetoidNormalTexture,
     disposeGeneratedTexture,
+    type DustCloudShape,
   } from './PlanetoidGpuTextures'
   import { trackPalette } from '../../../types/paletteState.svelte'
   import { PlanetoidPalettes } from './PlanetoidPalettes'
@@ -74,6 +75,9 @@
     dustCloudFrequency,
     dustCloudSwirliness,
     dustCloudCoriolis,
+    dustCloudBanding,
+    dustCloudStormCount,
+    dustCloudStormSize,
     dustCloudNormalStrength,
     atmospherePalette,
     enableAtmosphere,
@@ -141,6 +145,17 @@
   const dustCloudRadius = $derived(2 + largeScale + mediumScale + smallScale + dustCloudElevation)
   const atmospherePlanetRadius = $derived(meanRadius)
   const showDustClouds = $derived(enableDustClouds && dustCloudCoverage > 0)
+  const cloudShape = $derived<DustCloudShape>({
+    dustCloudCoverage,
+    dustCloudWeights: { ...dustCloudWeights },
+    dustCloudOpacity,
+    dustCloudFrequency,
+    dustCloudSwirliness,
+    dustCloudCoriolis,
+    dustCloudBanding,
+    dustCloudStormCount,
+    dustCloudStormSize,
+  })
   const showAtmosphere = $derived(enableAtmosphere && atmosphereIntensity > 0)
   // Threlte spreads arrays into Vector2.set(); passing a Vector2 here sets x to the
   // vector itself and y to undefined, which produces NaN normals.
@@ -243,12 +258,7 @@
     const texture =
       dustCloudTexture ??
       createPlanetoidDustCloudTexture(renderer, shapeParameters.noiseOffset, colorTextureSize, {
-        dustCloudCoverage,
-        dustCloudWeights: { ...dustCloudWeights },
-        dustCloudOpacity,
-        dustCloudFrequency,
-        dustCloudSwirliness,
-        dustCloudCoriolis,
+        ...cloudShape,
         dustCloudRelief: dustCloudNormalStrength,
         swirliness,
         palette: trackPalette(DustCloudPalettes[dustCloudPalette]),
@@ -274,12 +284,7 @@
         shapeParameters.noiseOffset,
         normalTextureSize,
         {
-          dustCloudCoverage,
-          dustCloudWeights: { ...dustCloudWeights },
-          dustCloudOpacity,
-          dustCloudFrequency,
-          dustCloudSwirliness,
-          dustCloudCoriolis,
+          ...cloudShape,
           swirliness,
         }
       )
@@ -672,12 +677,7 @@
 
     const cloudTexture = traceSpan('effect:dustCloudTexture', () =>
       createPlanetoidDustCloudTexture(renderer, shapeParameters.noiseOffset, colorTextureSize, {
-        dustCloudCoverage,
-        dustCloudWeights: { ...dustCloudWeights },
-        dustCloudOpacity,
-        dustCloudFrequency,
-        dustCloudSwirliness,
-        dustCloudCoriolis,
+        ...cloudShape,
         dustCloudRelief: dustCloudNormalStrength,
         swirliness,
         palette: trackPalette(DustCloudPalettes[dustCloudPalette]),
@@ -705,12 +705,7 @@
         shapeParameters.noiseOffset,
         normalTextureSize,
         {
-          dustCloudCoverage,
-          dustCloudWeights: { ...dustCloudWeights },
-          dustCloudOpacity,
-          dustCloudFrequency,
-          dustCloudSwirliness,
-          dustCloudCoriolis,
+          ...cloudShape,
           swirliness,
         }
       )

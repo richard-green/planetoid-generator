@@ -15,7 +15,7 @@ export const noxiousPreset: PlanetoidPreset = {
     tintShadowFloor: 0,
     swirliness: 0.5,
     dustCloudCoverage: 0.65,
-    dustCloudWeights: { ...DefaultValues.dustCloudWeights, wisps: 0, worley: 1 },
+    dustCloudWeights: { cumulus: 0.9, stratus: 0.6, cirrus: 0, cyclones: 0.5 },
     dustCloudPalette: 'sulfur',
     dustCloudOpacity: 0.5,
     dustCloudElevation: 0.01,

@@ -48,6 +48,9 @@
     dustCloudFrequency?: number
     dustCloudSwirliness?: number
     dustCloudCoriolis?: number
+    dustCloudBanding?: number
+    dustCloudStormCount?: number
+    dustCloudStormSize?: number
     dustCloudNormalStrength?: number
     atmospherePalette?: AtmospherePaletteName
     enableAtmosphere?: boolean
@@ -128,6 +131,9 @@
     dustCloudFrequency = DefaultValues.dustCloudFrequency,
     dustCloudSwirliness = DefaultValues.dustCloudSwirliness,
     dustCloudCoriolis = DefaultValues.dustCloudCoriolis,
+    dustCloudBanding = DefaultValues.dustCloudBanding,
+    dustCloudStormCount = DefaultValues.dustCloudStormCount,
+    dustCloudStormSize = DefaultValues.dustCloudStormSize,
     dustCloudNormalStrength = DefaultValues.dustCloudNormalStrength,
     atmospherePalette = DefaultValues.atmospherePalette,
     enableAtmosphere = DefaultValues.enableAtmosphere,
@@ -208,6 +214,9 @@
     dustCloudFrequency,
     dustCloudSwirliness,
     dustCloudCoriolis,
+    dustCloudBanding,
+    dustCloudStormCount,
+    dustCloudStormSize,
     dustCloudNormalStrength,
     atmospherePalette,
     enableAtmosphere,
