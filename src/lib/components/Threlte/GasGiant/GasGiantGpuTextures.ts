@@ -22,6 +22,7 @@ import {
 import { sanitizeGasGiantNumber } from './GasGiantSettings'
 import { getPalettePosition, type Palette } from '../../../types/palette'
 import { traceSpan } from '../../../utils/perfTrace'
+import { precompilePrograms } from '../../../utils/shaderPrecompile'
 
 type NoiseOffset = { x: number; y: number; z: number }
 
@@ -84,6 +85,14 @@ const normalScene = new Scene()
 const normalQuad = new Mesh(new PlaneGeometry(2, 2), normalMaterial)
 normalQuad.frustumCulled = false
 normalScene.add(normalQuad)
+
+/** Starts compiling the colour and normal programs in the background. */
+export function precompileGasGiantPrograms(renderer: WebGLRenderer) {
+  return precompilePrograms(renderer, 'gasgiant', [
+    { scene, camera },
+    { scene: normalScene, camera },
+  ])
+}
 
 function srgbChannelToLinear(value: number) {
   if (value <= 0.04045) {

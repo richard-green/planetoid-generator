@@ -20,6 +20,7 @@ import {
 } from 'three'
 import { getPalettePosition, type PaletteColor } from '../../../types/palette'
 import { traceSpan, tracingEnabled } from '../../../utils/perfTrace'
+import { precompilePrograms } from '../../../utils/shaderPrecompile'
 import {
   DefaultValues,
   DustCloudStyleNames,
@@ -256,6 +257,26 @@ function materialForMode(mode: TextureMode) {
     materialsByMode.set(mode, modeMaterial)
   }
   return modeMaterial
+}
+
+/**
+ * Starts compiling the texture programs in the background. 'base' covers the colour and normal
+ * programs every planetoid needs; 'clouds' covers the two dust-cloud programs, which are only
+ * needed once clouds are enabled.
+ */
+export function precompilePlanetoidPrograms(renderer: WebGLRenderer, variant: 'base' | 'clouds') {
+  const modes: TextureMode[] = variant === 'base' ? [0, 4] : [5, 6]
+  return precompilePrograms(
+    renderer,
+    `planetoid-${variant}`,
+    modes.map((mode) => ({
+      scene,
+      camera,
+      prepare: () => {
+        quad.material = materialForMode(mode)
+      },
+    }))
+  )
 }
 
 function toFiniteNumber(value: number | undefined, fallback: number) {

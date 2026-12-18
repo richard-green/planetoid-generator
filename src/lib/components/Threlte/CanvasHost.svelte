@@ -25,6 +25,7 @@
   import { WebGLRenderer } from 'three'
   import { trackRenderer, untrackRenderer } from '../../utils/gpuDiagnostics'
   import { retainShaderPrograms } from '../../utils/rendererProgramCache'
+  import { shaderStatus } from '../../utils/shaderStatus.svelte'
   import WebGLFailure from './WebGLFailure.svelte'
 
   let { children }: { children: Snippet } = $props()
@@ -156,6 +157,9 @@
         {/if}
       </Canvas>
     {/key}
+    {#if shaderStatus.pending.length > 0}
+      <div class="shader-status" role="status">Compiling shaders…</div>
+    {/if}
     {#if contextFailure ?? frameFailure}
       <WebGLFailure error={contextFailure ?? frameFailure} />
     {/if}
@@ -169,5 +173,18 @@
   .canvas-host {
     position: absolute;
     inset: 0;
+  }
+
+  .shader-status {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid rgba(120, 170, 220, 0.4);
+    border-radius: 999px;
+    background: rgba(5, 10, 25, 0.75);
+    color: #cfe3f5;
+    font-size: 0.85rem;
+    pointer-events: none;
   }
 </style>

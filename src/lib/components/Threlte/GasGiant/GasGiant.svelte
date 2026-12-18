@@ -22,6 +22,7 @@
     createGasGiantNormalTexture,
     createGasGiantColorTexture,
     disposeGeneratedTexture,
+    precompileGasGiantPrograms,
   } from './GasGiantGpuTextures'
 
   type Props = {
@@ -67,6 +68,20 @@
   let color = $derived(new Color('#ffffff'))
 
   const { renderer } = useThrelte()
+
+  // The texture programs compile in the background; generating a texture first would block the
+  // page inside the first render for the whole compile.
+  let programsReady = $state(false)
+  $effect(() => {
+    if (!renderer) return
+    let cancelled = false
+    void precompileGasGiantPrograms(renderer).then(() => {
+      if (!cancelled) programsReady = true
+    })
+    return () => {
+      cancelled = true
+    }
+  })
 
   const geometry = traceSpan('cpu:gasGeometry', () => new IcosahedronGeometry(2, 18))
   const planetRadius = 2
@@ -168,7 +183,7 @@
   })
 
   $effect(() => {
-    if (!renderer) return
+    if (!renderer || !programsReady) return
 
     const paletteData = trackPalette(GasGiantPalettes[palette])
     const effectiveStormCount = enableStorms ? stormCount : 0
@@ -217,7 +232,7 @@
   })
 
   $effect(() => {
-    if (!renderer) return
+    if (!renderer || !programsReady) return
 
     const paletteData = GasGiantPalettes[palette]
     const effectiveStormCount = enableStorms ? stormCount : 0

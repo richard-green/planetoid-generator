@@ -28,6 +28,7 @@
     createPlanetoidDustCloudTexture,
     createPlanetoidNormalTexture,
     disposeGeneratedTexture,
+    precompilePlanetoidPrograms,
     type DustCloudShape,
     type SurfaceDetailShape,
   } from './PlanetoidGpuTextures'
@@ -191,6 +192,33 @@
   let meanRadius = $state(2)
 
   const { renderer } = useThrelte()
+
+  // The texture programs compile in the background. Generating a texture before they are ready
+  // would block the page inside the first render for the whole compile.
+  let baseProgramsReady = $state(false)
+  let cloudProgramsReady = $state(false)
+
+  $effect(() => {
+    if (!renderer) return
+    let cancelled = false
+    void precompilePlanetoidPrograms(renderer, 'base').then(() => {
+      if (!cancelled) baseProgramsReady = true
+    })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  $effect(() => {
+    if (!renderer || !showDustClouds) return
+    let cancelled = false
+    void precompilePlanetoidPrograms(renderer, 'clouds').then(() => {
+      if (!cancelled) cloudProgramsReady = true
+    })
+    return () => {
+      cancelled = true
+    }
+  })
 
   function flipRowsRgba(source: Uint8Array, width: number, height: number) {
     const rowSize = width * 4
@@ -588,7 +616,7 @@
   })
 
   $effect(() => {
-    if (!renderer) return
+    if (!renderer || !baseProgramsReady) return
 
     const shape = shapeParameters
     const planetoidPalette = trackPalette(PlanetoidPalettes[palette])
@@ -688,7 +716,7 @@
   })
 
   $effect(() => {
-    if (!renderer || !showDustClouds) {
+    if (!renderer || !showDustClouds || !cloudProgramsReady) {
       dustCloudTexture = undefined
       return
     }
@@ -712,7 +740,7 @@
   })
 
   $effect(() => {
-    if (!renderer || !showDustClouds) {
+    if (!renderer || !showDustClouds || !cloudProgramsReady) {
       dustCloudNormalTexture = undefined
       return
     }
@@ -761,7 +789,7 @@
   })
 
   $effect(() => {
-    if (!renderer) return
+    if (!renderer || !baseProgramsReady) return
 
     const shape = shapeParameters
     const textureSize = normalTextureSize

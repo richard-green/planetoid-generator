@@ -173,6 +173,26 @@ function writeSession(clean: boolean) {
 }
 
 /**
+ * Records main-thread stalls over 250 ms, which is what a blocking shader compile looks like from
+ * outside. Only Chromium-based browsers report long tasks; elsewhere this does nothing.
+ */
+function logLongTasks() {
+  if (typeof PerformanceObserver === 'undefined') return
+  if (!PerformanceObserver.supportedEntryTypes?.includes('longtask')) return
+  let logged = 0
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if (entry.duration < 250 || logged >= 25) continue
+      logged++
+      logGpuEvent('long-task', {
+        durationMs: Math.round(entry.duration),
+        startMs: Math.round(entry.startTime),
+      })
+    }
+  }).observe({ type: 'longtask', buffered: true })
+}
+
+/**
  * Records page loads, uncaught errors and how the previous page ended. A page that never fired
  * `pagehide` was killed (tab crash, GPU process loss, force quit); its `lastAlive` heartbeat says
  * roughly when. Many `page-load` entries in a short span are a hot-reload storm.
@@ -201,6 +221,7 @@ export function installGpuDiagnostics() {
 
   writeSession(false)
   window.setInterval(() => writeSession(false), HEARTBEAT_MS)
+  logLongTasks()
   window.addEventListener('pagehide', () => {
     writeSession(true)
     releaseAllRenderers()

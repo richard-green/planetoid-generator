@@ -21,6 +21,23 @@ export const surfaceNoiseGlsl = /* glsl */ `
   }
 
   // Quintic-interpolated value noise in [-1, 1].
+  #ifdef AST_FOLD_NOISE
+  // One hash instance inside an eight-corner loop instead of eight inlined copies. The D3D compiler
+  // inlines every call, and this function is called dozens of times, so the compile time adds up.
+  float astNoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float v = 0.0;
+    for (int c = 0; c < 8 * AST_ONE; c++) {
+      float fc = float(c);
+      vec3 corner = vec3(mod(fc, 2.0), mod(floor(fc * 0.5), 2.0), floor(fc * 0.25));
+      vec3 w = mix(1.0 - u, u, corner);
+      v += astHash31(i + corner) * (w.x * w.y * w.z);
+    }
+    return v * 2.0 - 1.0;
+  }
+  #else
   float astNoise(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
@@ -40,6 +57,7 @@ export const surfaceNoiseGlsl = /* glsl */ `
     );
     return v * 2.0 - 1.0;
   }
+  #endif
 `
 
 /** Requires surfaceNoiseGlsl. */
