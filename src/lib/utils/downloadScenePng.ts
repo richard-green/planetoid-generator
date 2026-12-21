@@ -17,7 +17,9 @@ export function downloadScenePng(
   fileName: string,
   size = 1200,
   supersample = 1,
-  fitViewport = false
+  fitViewport = false,
+  // Draws post-processing, such as bloom, over each frame the export renders.
+  afterRender?: () => void
 ) {
   const previousSize = renderer.getSize(new Vector2())
   const previousPixelRatio = renderer.getPixelRatio()
@@ -54,6 +56,7 @@ export function downloadScenePng(
     }
 
     renderer.render(scene, camera)
+    afterRender?.()
 
     let source: HTMLCanvasElement = renderer.domElement
     if (factor > 1) {
@@ -84,5 +87,6 @@ export function downloadScenePng(
     }
 
     renderer.render(scene, camera)
+    afterRender?.()
   }
 }

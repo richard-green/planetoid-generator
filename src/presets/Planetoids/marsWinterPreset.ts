@@ -31,6 +31,7 @@ export const marsWinterPreset: PlanetoidPreset = {
       stratus: 0.5,
       cirrus: 0.9,
       cyclones: 0,
+      banks: 0,
     },
     dustCloudCoverage: 0.7,
     dustCloudOpacity: 0.3,

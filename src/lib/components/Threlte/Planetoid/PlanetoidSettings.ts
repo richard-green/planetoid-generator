@@ -1,6 +1,7 @@
 import { PlanetoidPaletteNames, type PlanetoidPaletteName } from './PlanetoidPalettes'
 import { DustCloudPaletteNames, type DustCloudPaletteName } from './DustCloudPalettes'
 import { IceCapPaletteNames, type IceCapPaletteName } from './IceCapPalettes'
+import { LiquidPaletteNames, type LiquidPaletteName } from './LiquidPalettes'
 import {
   AtmospherePaletteNames,
   type AtmospherePaletteName,
@@ -27,6 +28,8 @@ export const PlanetoidViewModeNames = [
   'texture',
   'cloudTexture',
   'cloudNormal',
+  'lavaTexture',
+  'liquidTexture',
 ] as const
 export type PlanetoidViewMode = (typeof PlanetoidViewModeNames)[number]
 export const PlanetoidViewModeLabels: Record<PlanetoidViewMode, string> = {
@@ -35,10 +38,12 @@ export const PlanetoidViewModeLabels: Record<PlanetoidViewMode, string> = {
   texture: 'Texture map',
   cloudTexture: 'Cloud texture map',
   cloudNormal: 'Cloud normal map',
+  lavaTexture: 'Lava emission map',
+  liquidTexture: 'Lake mask',
 }
 
 // Independent cloud layers; each weight is that layer's strength, not a share of a normalised mix.
-export const DustCloudStyleNames = ['cumulus', 'stratus', 'cirrus', 'cyclones'] as const
+export const DustCloudStyleNames = ['cumulus', 'stratus', 'cirrus', 'cyclones', 'banks'] as const
 export type DustCloudStyle = (typeof DustCloudStyleNames)[number]
 export type DustCloudWeights = Record<DustCloudStyle, number>
 export const DustCloudStyleLabels: Record<DustCloudStyle, string> = {
@@ -46,6 +51,7 @@ export const DustCloudStyleLabels: Record<DustCloudStyle, string> = {
   stratus: 'Stratus',
   cirrus: 'Cirrus',
   cyclones: 'Cyclones',
+  banks: 'Cloud banks',
 }
 
 // Styles from the pre-layered cloud model, still accepted in saved presets and CLI input.
@@ -102,6 +108,30 @@ export type PlanetoidSettings = {
   enableSurfaceDetail: boolean
   enableAtmosphere: boolean
   enableIceCaps: boolean
+  enableLava: boolean
+  lavaCrackCoverage: number
+  lavaCrackWidth: number
+  lavaCrackScale: number
+  lavaLakeCoverage: number
+  lavaLakeSize: number
+  lavaTemperature: number
+  lavaIntensity: number
+  lavaCrust: number
+  lavaEdgeGlow: number
+  lavaCoolColor: string
+  lavaHotColor: string
+  lavaCoreColor: string
+  lavaBloomStrength: number
+  lavaBloomRadius: number
+  lavaBloomThreshold: number
+  enableLiquid: boolean
+  liquidPalette: LiquidPaletteName
+  liquidColor: string
+  liquidCoverage: number
+  liquidSize: number
+  liquidDepthFalloff: number
+  liquidRoughness: number
+  liquidShore: number
   iceCapCoverage: number
   iceCapEdgeNoise: number
   snowExtent: number
@@ -133,6 +163,7 @@ export type PlanetoidSettings = {
   dustCloudBanding: number
   dustCloudStormCount: number
   dustCloudStormSize: number
+  dustCloudWispiness: number
   dustCloudNormalStrength: number
   surfaceDetailWeights: SurfaceDetailWeights
   surfaceDetailSizes: SurfaceDetailSizes
@@ -196,6 +227,8 @@ export const PlanetoidSections = [
   'textureResolution',
   'material',
   'iceCaps',
+  'lava',
+  'liquid',
   'surfaceDetail',
   'dustClouds',
   'atmosphere',
@@ -219,6 +252,30 @@ export const DefaultValues: PlanetoidSettings = {
   enableDustClouds: false,
   enableSurfaceDetail: false,
   enableIceCaps: false,
+  enableLava: false,
+  lavaCrackCoverage: 0.55,
+  lavaCrackWidth: 1,
+  lavaCrackScale: 3,
+  lavaLakeCoverage: 0.3,
+  lavaLakeSize: 1,
+  lavaTemperature: 0.5,
+  lavaIntensity: 1.6,
+  lavaCrust: 0.8,
+  lavaEdgeGlow: 0.15,
+  lavaCoolColor: '#ed5916',
+  lavaHotColor: '#ffad38',
+  lavaCoreColor: '#ffeaad',
+  lavaBloomStrength: 1,
+  lavaBloomRadius: 0.6,
+  lavaBloomThreshold: 0,
+  enableLiquid: false,
+  liquidPalette: 'water',
+  liquidColor: '#ffffff',
+  liquidCoverage: 0.4,
+  liquidSize: 1,
+  liquidDepthFalloff: 1,
+  liquidRoughness: 0.12,
+  liquidShore: 0.5,
   iceCapCoverage: 0.18,
   iceCapEdgeNoise: 0.5,
   snowExtent: 0,
@@ -245,6 +302,7 @@ export const DefaultValues: PlanetoidSettings = {
     stratus: 0.5,
     cirrus: 0.4,
     cyclones: 0.5,
+    banks: 0,
   },
   dustCloudPalette: 'silicate',
   dustCloudOpacity: 0.68,
@@ -255,6 +313,7 @@ export const DefaultValues: PlanetoidSettings = {
   dustCloudBanding: 0.6,
   dustCloudStormCount: 3,
   dustCloudStormSize: 1,
+  dustCloudWispiness: 0,
   dustCloudNormalStrength: 1.2,
   surfaceDetailWeights: {
     rugged: 0.6,
@@ -757,6 +816,199 @@ export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSe
     max: 24,
     step: 0.5,
   },
+  enableLava: {
+    kind: 'boolean',
+    label: 'Lava',
+    cliFlag: '--lava-enabled',
+    section: 'lava',
+    togglesSection: true,
+  },
+  lavaCrackCoverage: {
+    kind: 'number',
+    label: 'Crack coverage',
+    cliFlag: '--lava-crack-coverage',
+    section: 'lava',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  lavaCrackWidth: {
+    kind: 'number',
+    label: 'Crack width',
+    cliFlag: '--lava-crack-width',
+    section: 'lava',
+    min: 0.25,
+    max: 3,
+    step: 0.05,
+  },
+  lavaCrackScale: {
+    kind: 'number',
+    label: 'Crack scale',
+    cliFlag: '--lava-crack-scale',
+    section: 'lava',
+    min: 0.5,
+    max: 8,
+    step: 0.1,
+  },
+  lavaLakeCoverage: {
+    kind: 'number',
+    label: 'Lake coverage',
+    cliFlag: '--lava-lake-coverage',
+    section: 'lava',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  lavaLakeSize: {
+    kind: 'number',
+    label: 'Lake size',
+    cliFlag: '--lava-lake-size',
+    section: 'lava',
+    min: 0.25,
+    max: 4,
+    step: 0.05,
+  },
+  lavaTemperature: {
+    kind: 'number',
+    label: 'Temperature',
+    cliFlag: '--lava-temperature',
+    section: 'lava',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  lavaIntensity: {
+    kind: 'number',
+    label: 'Glow intensity',
+    cliFlag: '--lava-intensity',
+    section: 'lava',
+    min: 0,
+    max: 4,
+    step: 0.05,
+  },
+  lavaCrust: {
+    kind: 'number',
+    label: 'Crust darkening',
+    cliFlag: '--lava-crust',
+    section: 'lava',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  lavaEdgeGlow: {
+    kind: 'number',
+    label: 'Edge glow',
+    cliFlag: '--lava-edge-glow',
+    section: 'lava',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  lavaCoolColor: {
+    kind: 'color',
+    label: 'Cooling lava',
+    cliFlag: '--lava-cool-color',
+    section: 'lava',
+  },
+  lavaBloomStrength: {
+    kind: 'number',
+    label: 'Bloom strength',
+    cliFlag: '--lava-bloom-strength',
+    section: 'lava',
+    min: 0,
+    max: 4,
+    step: 0.05,
+  },
+  lavaBloomRadius: {
+    kind: 'number',
+    label: 'Bloom radius',
+    cliFlag: '--lava-bloom-radius',
+    section: 'lava',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  lavaBloomThreshold: {
+    kind: 'number',
+    label: 'Bloom threshold',
+    cliFlag: '--lava-bloom-threshold',
+    section: 'lava',
+    min: 0,
+    max: 2,
+    step: 0.01,
+  },
+  lavaHotColor: { kind: 'color', label: 'Hot lava', cliFlag: '--lava-hot-color', section: 'lava' },
+  lavaCoreColor: {
+    kind: 'color',
+    label: 'Hottest lava',
+    cliFlag: '--lava-core-color',
+    section: 'lava',
+  },
+  enableLiquid: {
+    kind: 'boolean',
+    label: 'Lakes',
+    cliFlag: '--lakes-enabled',
+    section: 'liquid',
+    togglesSection: true,
+  },
+  liquidPalette: {
+    kind: 'enum',
+    label: 'Liquid',
+    cliFlag: '--liquid-palette',
+    section: 'liquid',
+    options: LiquidPaletteNames,
+  },
+  liquidColor: {
+    kind: 'color',
+    label: 'Liquid tint',
+    cliFlag: '--liquid-color',
+    section: 'liquid',
+  },
+  liquidCoverage: {
+    kind: 'number',
+    label: 'Lake coverage',
+    cliFlag: '--liquid-coverage',
+    section: 'liquid',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  liquidSize: {
+    kind: 'number',
+    label: 'Lake size',
+    cliFlag: '--liquid-size',
+    section: 'liquid',
+    min: 0.25,
+    max: 4,
+    step: 0.05,
+  },
+  liquidDepthFalloff: {
+    kind: 'number',
+    label: 'Depth falloff',
+    cliFlag: '--liquid-depth-falloff',
+    section: 'liquid',
+    min: 0.1,
+    max: 4,
+    step: 0.05,
+  },
+  liquidRoughness: {
+    kind: 'number',
+    label: 'Surface roughness',
+    cliFlag: '--liquid-roughness',
+    section: 'liquid',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
+  liquidShore: {
+    kind: 'number',
+    label: 'Wet shore',
+    cliFlag: '--liquid-shore',
+    section: 'liquid',
+    min: 0,
+    max: 1,
+    step: 0.01,
+  },
   enableDustClouds: {
     kind: 'boolean',
     label: 'Dust clouds',
@@ -863,6 +1115,15 @@ export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSe
     min: 0.4,
     max: 2,
     step: 0.05,
+  },
+  dustCloudWispiness: {
+    kind: 'number',
+    label: 'Wispiness',
+    cliFlag: '--dust-cloud-wispiness',
+    section: 'dustClouds',
+    min: 0,
+    max: 1,
+    step: 0.01,
   },
   dustCloudNormalStrength: {
     kind: 'number',

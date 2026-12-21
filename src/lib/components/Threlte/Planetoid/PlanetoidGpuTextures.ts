@@ -44,8 +44,37 @@ export type SurfaceDetailShape = Pick<
   | 'surfaceDetailStrata'
 >
 
+export type LavaShape = Pick<
+  PlanetoidSettings,
+  | 'enableLava'
+  | 'lavaCrackCoverage'
+  | 'lavaCrackWidth'
+  | 'lavaCrackScale'
+  | 'lavaLakeCoverage'
+  | 'lavaLakeSize'
+  | 'lavaTemperature'
+  | 'lavaCrust'
+  | 'lavaEdgeGlow'
+  | 'lavaCoolColor'
+  | 'lavaHotColor'
+  | 'lavaCoreColor'
+>
+
+/** Lake settings; leave the whole object out when lakes are off. */
+export type LiquidShape = Partial<
+  Pick<
+    PlanetoidSettings,
+    'liquidCoverage' | 'liquidSize' | 'liquidDepthFalloff' | 'liquidShore' | 'liquidColor'
+  >
+> & {
+  liquidPalette?: PaletteColor[]
+}
+
 type SurfaceDetailTextureOptions = {
   surfaceDetail?: SurfaceDetailShape
+  lava?: LavaShape
+  liquid?: LiquidShape
+  volcanoColorStrength?: number
   enableIceCaps?: boolean
   iceCapCoverage?: number
   iceCapEdgeNoise?: number
@@ -91,6 +120,8 @@ type ColorNoiseOptions = Partial<
 
 type ColorTextureOptions = ColorNoiseOptions & {
   surfaceDetail?: SurfaceDetailShape
+  lava?: LavaShape
+  liquid?: LiquidShape
   iceCapPalette?: PaletteColor[]
   enableIceCaps?: boolean
   iceCapCoverage?: number
@@ -138,6 +169,7 @@ export type DustCloudShape = Pick<
   | 'dustCloudBanding'
   | 'dustCloudStormCount'
   | 'dustCloudStormSize'
+  | 'dustCloudWispiness'
 >
 
 type DustCloudTextureOptions = DustCloudShape & {
@@ -173,6 +205,15 @@ const material = new ShaderMaterial({
     uIcePaletteSize: new Uniform(2),
     uIcePalette: new Uniform(Array.from({ length: MAX_PALETTE }, () => new Vector3(1, 1, 1))),
     uIcePalettePositions: new Uniform(Array.from({ length: MAX_PALETTE }, () => 1)),
+    uEnableLiquid: new Uniform(0),
+    uLiquidCoverage: new Uniform(DefaultValues.liquidCoverage),
+    uLiquidSize: new Uniform(DefaultValues.liquidSize),
+    uLiquidDepthFalloff: new Uniform(DefaultValues.liquidDepthFalloff),
+    uLiquidShore: new Uniform(DefaultValues.liquidShore),
+    uLiquidColor: new Uniform(new Vector3(1, 1, 1)),
+    uLiquidPaletteSize: new Uniform(2),
+    uLiquidPalette: new Uniform(Array.from({ length: MAX_PALETTE }, () => new Vector3(1, 1, 1))),
+    uLiquidPalettePositions: new Uniform(Array.from({ length: MAX_PALETTE }, () => 1)),
     uTintShadowFloor: new Uniform(0.18),
     uSwirliness: new Uniform(1),
     uColorNoiseFrequency: new Uniform(DefaultValues.colorNoiseFrequency),
@@ -194,8 +235,21 @@ const material = new ShaderMaterial({
     uDustCloudBanding: new Uniform(DefaultValues.dustCloudBanding),
     uDustCloudStormCount: new Uniform(DefaultValues.dustCloudStormCount),
     uDustCloudStormSize: new Uniform(DefaultValues.dustCloudStormSize),
+    uDustCloudWispiness: new Uniform(DefaultValues.dustCloudWispiness),
     uDustCloudRelief: new Uniform(DefaultValues.dustCloudNormalStrength),
     uEnableSurfaceDetail: new Uniform(0),
+    uEnableLava: new Uniform(0),
+    uLavaCrackCoverage: new Uniform(DefaultValues.lavaCrackCoverage),
+    uLavaCrackWidth: new Uniform(DefaultValues.lavaCrackWidth),
+    uLavaCrackScale: new Uniform(DefaultValues.lavaCrackScale),
+    uLavaLakeCoverage: new Uniform(DefaultValues.lavaLakeCoverage),
+    uLavaLakeSize: new Uniform(DefaultValues.lavaLakeSize),
+    uLavaTemperature: new Uniform(DefaultValues.lavaTemperature),
+    uLavaCrust: new Uniform(DefaultValues.lavaCrust),
+    uLavaEdgeGlow: new Uniform(DefaultValues.lavaEdgeGlow),
+    uLavaCoolColor: new Uniform(new Vector3(1, 1, 1)),
+    uLavaHotColor: new Uniform(new Vector3(1, 1, 1)),
+    uLavaCoreColor: new Uniform(new Vector3(1, 1, 1)),
     uSurfaceDetailWeights: new Uniform(
       SurfaceDetailLayerNames.map((layer) => DefaultValues.surfaceDetailWeights[layer])
     ),
@@ -241,7 +295,7 @@ const quad = new Mesh(new PlaneGeometry(2, 2), material)
 quad.frustumCulled = false
 scene.add(quad)
 
-type TextureMode = 0 | 4 | 5 | 6
+type TextureMode = 0 | 4 | 5 | 6 | 7 | 8
 const materialsByMode = new Map<TextureMode, ShaderMaterial>([[0, material]])
 
 // Programs are compiled lazily, so unused modes (e.g. dust clouds) cost nothing.
@@ -262,10 +316,20 @@ function materialForMode(mode: TextureMode) {
 /**
  * Starts compiling the texture programs in the background. 'base' covers the colour and normal
  * programs every planetoid needs; 'clouds' covers the two dust-cloud programs, which are only
- * needed once clouds are enabled.
+ * needed once clouds are enabled; 'lava' covers the lava emission program, and 'liquid' the
+ * lake mask program.
  */
-export function precompilePlanetoidPrograms(renderer: WebGLRenderer, variant: 'base' | 'clouds') {
-  const modes: TextureMode[] = variant === 'base' ? [0, 4] : [5, 6]
+export function precompilePlanetoidPrograms(
+  renderer: WebGLRenderer,
+  variant: 'base' | 'clouds' | 'lava' | 'liquid'
+) {
+  const modesByVariant: Record<typeof variant, TextureMode[]> = {
+    base: [0, 4],
+    clouds: [5, 6],
+    lava: [7],
+    liquid: [8],
+  }
+  const modes = modesByVariant[variant]
   return precompilePrograms(
     renderer,
     `planetoid-${variant}`,
@@ -322,7 +386,7 @@ function parseHexTint(value: string | undefined) {
 
 function setPaletteUniform(
   palette: PaletteColor[],
-  uniformName: 'uPalette' | 'uIcePalette' = 'uPalette'
+  uniformName: 'uPalette' | 'uIcePalette' | 'uLiquidPalette' = 'uPalette'
 ) {
   const paletteVectors = material.uniforms[uniformName].value as Vector3[]
   const palettePositions = material.uniforms[`${uniformName}Positions`].value as number[]
@@ -348,6 +412,8 @@ const TEXTURE_MODE_NAMES = {
   4: 'normal',
   5: 'dustCloud',
   6: 'dustCloudNormal',
+  7: 'lava',
+  8: 'liquid',
 } as const
 const traceSyncPixel = new Uint8Array(4)
 // A single full-screen draw of a large texture with the detail shaders can outlast the OS GPU
@@ -363,6 +429,8 @@ function renderTexture(
   noiseOffset: NoiseOffset,
   options: ColorNoiseOptions & {
     surfaceDetail?: SurfaceDetailShape
+    lava?: LavaShape
+    liquid?: LiquidShape
     iceCapPalette?: PaletteColor[]
     enableIceCaps?: boolean
     iceCapCoverage?: number
@@ -382,6 +450,7 @@ function renderTexture(
     dustCloudBanding?: number
     dustCloudStormCount?: number
     dustCloudStormSize?: number
+    dustCloudWispiness?: number
     dustCloudRelief?: number
     textureScale?: number
     enableCraters?: boolean
@@ -435,6 +504,20 @@ function renderTexture(
     options.snowCoverage
   )
   setPaletteUniform(options.iceCapPalette ?? [{ r: 255, g: 255, b: 255 }], 'uIcePalette')
+  const liquid = options.liquid
+  material.uniforms.uEnableLiquid.value = liquid ? 1 : 0
+  for (const [uniform, key] of [
+    ['uLiquidCoverage', 'liquidCoverage'],
+    ['uLiquidSize', 'liquidSize'],
+    ['uLiquidDepthFalloff', 'liquidDepthFalloff'],
+    ['uLiquidShore', 'liquidShore'],
+  ] as const) {
+    material.uniforms[uniform].value = sanitizePlanetoidNumber(key, liquid?.[key])
+  }
+  material.uniforms.uLiquidColor.value.copy(
+    parseHexTint(liquid?.liquidColor ?? DefaultValues.liquidColor)
+  )
+  setPaletteUniform(liquid?.liquidPalette ?? [{ r: 255, g: 255, b: 255 }], 'uLiquidPalette')
   material.uniforms.uTintShadowFloor.value = sanitizePlanetoidNumber(
     'tintShadowFloor',
     options.tintShadowFloor
@@ -507,6 +590,10 @@ function renderTexture(
     'dustCloudStormSize',
     options.dustCloudStormSize
   )
+  material.uniforms.uDustCloudWispiness.value = sanitizePlanetoidNumber(
+    'dustCloudWispiness',
+    options.dustCloudWispiness
+  )
   material.uniforms.uDustCloudRelief.value = sanitizePlanetoidNumber(
     'dustCloudNormalStrength',
     options.dustCloudRelief
@@ -549,6 +636,27 @@ function renderTexture(
     'surfaceDetailStrata',
     surfaceDetail?.surfaceDetailStrata
   )
+  const lava = options.lava
+  material.uniforms.uEnableLava.value = lava?.enableLava ? 1 : 0
+  for (const [uniform, key] of [
+    ['uLavaCrackCoverage', 'lavaCrackCoverage'],
+    ['uLavaCrackWidth', 'lavaCrackWidth'],
+    ['uLavaCrackScale', 'lavaCrackScale'],
+    ['uLavaLakeCoverage', 'lavaLakeCoverage'],
+    ['uLavaLakeSize', 'lavaLakeSize'],
+    ['uLavaTemperature', 'lavaTemperature'],
+    ['uLavaCrust', 'lavaCrust'],
+    ['uLavaEdgeGlow', 'lavaEdgeGlow'],
+  ] as const) {
+    material.uniforms[uniform].value = sanitizePlanetoidNumber(key, lava?.[key])
+  }
+  for (const [uniform, key] of [
+    ['uLavaCoolColor', 'lavaCoolColor'],
+    ['uLavaHotColor', 'lavaHotColor'],
+    ['uLavaCoreColor', 'lavaCoreColor'],
+  ] as const) {
+    material.uniforms[uniform].value.copy(parseHexTint(lava?.[key] ?? DefaultValues[key]))
+  }
   material.uniforms.uEnableCraters.value = (options.enableCraters ?? true) ? 1 : 0
   material.uniforms.uCraterCount.value = sanitizePlanetoidNumber('craterCount', options.craterCount)
   material.uniforms.uCraterScale.value = sanitizePlanetoidNumber('craterScale', options.craterScale)
@@ -708,6 +816,8 @@ export function createPlanetoidColorTexture(
 
   const texture = renderTexture(renderer, 0, width, height, noiseOffset, {
     surfaceDetail: options.surfaceDetail,
+    lava: options.lava,
+    liquid: options.liquid,
     iceCapPalette: options.iceCapPalette,
     enableIceCaps: options.enableIceCaps,
     iceCapCoverage: options.iceCapCoverage,
@@ -803,6 +913,8 @@ export function createPlanetoidNormalTexture(
 
   const texture = renderTexture(renderer, 4, width, height, noiseOffset, {
     surfaceDetail: options.surfaceDetail,
+    lava: options.lava,
+    liquid: options.liquid,
     enableIceCaps: options.enableIceCaps,
     iceCapCoverage: options.iceCapCoverage,
     iceCapEdgeNoise: options.iceCapEdgeNoise,
@@ -831,6 +943,50 @@ export function createPlanetoidNormalTexture(
     ridgesRiftsBlend: options.ridgesRiftsBlend,
     debugMidline: options.debugMidline,
   })
+
+  texture.anisotropy = 8
+  texture.colorSpace = NoColorSpace
+
+  return texture
+}
+
+/** Lava emission (linear RGB), used as the surface's emissive map. */
+export function createPlanetoidLavaTexture(
+  renderer: WebGLRenderer,
+  noiseOffset: NoiseOffset,
+  textureHeight: number,
+  options: SurfaceDetailTextureOptions
+) {
+  const height = Math.max(2, Math.floor(textureHeight))
+  const width = height * 2
+  const texture = renderTexture(renderer, 7, width, height, noiseOffset, {
+    lava: options.lava,
+    enableVolcanoes: options.enableVolcanoes,
+    volcanoCount: options.volcanoCount,
+    volcanoScale: options.volcanoScale,
+    volcanoStrength: options.volcanoStrength,
+    volcanoColorStrength: options.volcanoColorStrength,
+  })
+
+  texture.anisotropy = 8
+  texture.colorSpace = NoColorSpace
+
+  return texture
+}
+
+/**
+ * Lake mask (1 on liquid), used as the surface's roughness map. Takes the same terrain options as
+ * the normal map, because lakes fill the terrain's basins.
+ */
+export function createPlanetoidLiquidTexture(
+  renderer: WebGLRenderer,
+  noiseOffset: NoiseOffset,
+  textureHeight: number,
+  options: SurfaceDetailTextureOptions
+) {
+  const height = Math.max(2, Math.floor(textureHeight))
+  const width = height * 2
+  const texture = renderTexture(renderer, 8, width, height, noiseOffset, { ...options })
 
   texture.anisotropy = 8
   texture.colorSpace = NoColorSpace

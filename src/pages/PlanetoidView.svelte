@@ -26,6 +26,11 @@
     IceCapPaletteNames,
     IceCapPalettes,
   } from '../lib/components/Threlte/Planetoid/IceCapPalettes'
+  import {
+    LiquidPaletteLabels,
+    LiquidPaletteNames,
+    LiquidPalettes,
+  } from '../lib/components/Threlte/Planetoid/LiquidPalettes'
   import PlanetoidScene from '../lib/components/Threlte/PlanetoidScene.svelte'
   import {
     PlanetoidPalettes,
@@ -141,6 +146,8 @@
     >
   )
   let iceCapSectionOpen = $state(false)
+  let lavaSectionOpen = $state(true)
+  let liquidSectionOpen = $state(true)
   let atmosphereSectionOpen = $state(true)
   let textureResolutionSectionOpen = $state(false)
   let materialPropertiesSectionOpen = $state(true)
@@ -717,6 +724,7 @@
               dustCloudBanding={planetoid.dustCloudBanding}
               dustCloudStormCount={planetoid.dustCloudStormCount}
               dustCloudStormSize={planetoid.dustCloudStormSize}
+              dustCloudWispiness={planetoid.dustCloudWispiness}
               dustCloudNormalStrength={planetoid.dustCloudNormalStrength}
               enableSurfaceDetail={planetoid.enableSurfaceDetail}
               surfaceDetailWeights={planetoid.surfaceDetailWeights}
@@ -725,6 +733,30 @@
               surfaceDetailStrength={planetoid.surfaceDetailStrength}
               surfaceDetailAlbedo={planetoid.surfaceDetailAlbedo}
               surfaceDetailStrata={planetoid.surfaceDetailStrata}
+              enableLava={planetoid.enableLava}
+              lavaCrackCoverage={planetoid.lavaCrackCoverage}
+              lavaCrackWidth={planetoid.lavaCrackWidth}
+              lavaCrackScale={planetoid.lavaCrackScale}
+              lavaLakeCoverage={planetoid.lavaLakeCoverage}
+              lavaLakeSize={planetoid.lavaLakeSize}
+              lavaTemperature={planetoid.lavaTemperature}
+              lavaIntensity={planetoid.lavaIntensity}
+              lavaCrust={planetoid.lavaCrust}
+              lavaEdgeGlow={planetoid.lavaEdgeGlow}
+              lavaCoolColor={planetoid.lavaCoolColor}
+              lavaHotColor={planetoid.lavaHotColor}
+              lavaCoreColor={planetoid.lavaCoreColor}
+              lavaBloomStrength={planetoid.lavaBloomStrength}
+              lavaBloomRadius={planetoid.lavaBloomRadius}
+              lavaBloomThreshold={planetoid.lavaBloomThreshold}
+              enableLiquid={planetoid.enableLiquid}
+              liquidPalette={planetoid.liquidPalette}
+              liquidColor={planetoid.liquidColor}
+              liquidCoverage={planetoid.liquidCoverage}
+              liquidSize={planetoid.liquidSize}
+              liquidDepthFalloff={planetoid.liquidDepthFalloff}
+              liquidRoughness={planetoid.liquidRoughness}
+              liquidShore={planetoid.liquidShore}
               atmospherePalette={planetoid.atmospherePalette}
               enableAtmosphere={planetoid.enableAtmosphere}
               atmosphereIntensity={planetoid.atmosphereIntensity}
@@ -982,6 +1014,54 @@
             />
             <div class="control-grid">
               {#each controls.iceCaps as control (control)}
+                {@render numberInput(control)}
+              {/each}
+            </div>
+          </div>
+        </CollapsibleControl>
+        <CollapsibleControl
+          title={schema.enableLava.label}
+          bind:open={lavaSectionOpen}
+          bind:enabled={planetoid.enableLava}
+          toggleId={controlId('enableLava')}
+        >
+          <div inert={!planetoid.enableLava}>
+            {#each ['lavaCoolColor', 'lavaHotColor', 'lavaCoreColor'] as const as key (key)}
+              <ColorPicker
+                id={controlId(key)}
+                label={schema[key].label}
+                bind:value={planetoid[key]}
+              />
+            {/each}
+            <div class="control-grid">
+              {#each controls.lava as control (control)}
+                {@render numberInput(control)}
+              {/each}
+            </div>
+          </div>
+        </CollapsibleControl>
+        <CollapsibleControl
+          title={schema.enableLiquid.label}
+          bind:open={liquidSectionOpen}
+          bind:enabled={planetoid.enableLiquid}
+          toggleId={controlId('enableLiquid')}
+        >
+          <div inert={!planetoid.enableLiquid}>
+            <PalettePicker
+              id={controlId('liquidPalette')}
+              title={schema.liquidPalette.label}
+              options={LiquidPaletteNames}
+              palettes={LiquidPalettes}
+              labels={LiquidPaletteLabels}
+              bind:value={planetoid.liquidPalette}
+            />
+            <ColorPicker
+              id={controlId('liquidColor')}
+              label={schema.liquidColor.label}
+              bind:value={planetoid.liquidColor}
+            />
+            <div class="control-grid">
+              {#each controls.liquid as control (control)}
                 {@render numberInput(control)}
               {/each}
             </div>
