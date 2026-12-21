@@ -15,7 +15,7 @@ export const ioPreset: PlanetoidPreset = {
     tintShadowFloor: 0,
     swirliness: 0.2,
     dustCloudCoverage: 0.65,
-    dustCloudWeights: { cumulus: 1, stratus: 0.3, cirrus: 0, cyclones: 0 },
+    dustCloudWeights: { cumulus: 1, stratus: 0.3, cirrus: 0, cyclones: 0, banks: 0 },
     dustCloudPalette: 'sulfur',
     dustCloudOpacity: 0.5,
     dustCloudElevation: 0.01,

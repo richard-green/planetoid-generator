@@ -7,6 +7,7 @@
     MeshBasicMaterial,
     MeshStandardMaterial,
     SphereGeometry,
+    Uniform,
     Vector2,
     Vector3,
     WebGLRenderTarget,
@@ -18,6 +19,7 @@
   import { convertLinearRgbaToSrgb } from '../../../utils/colorSpace'
   import { createFrameMonitor, traceSpan } from '../../../utils/perfTrace'
   import {
+    DefaultValues,
     sanitizePlanetoidNumber,
     type PlanetoidSettings,
     type PlanetoidViewMode,
@@ -26,17 +28,22 @@
     createPlanetoidColorTexture,
     createPlanetoidDustCloudNormalTexture,
     createPlanetoidDustCloudTexture,
+    createPlanetoidLavaTexture,
+    createPlanetoidLiquidTexture,
     createPlanetoidNormalTexture,
     disposeGeneratedTexture,
     precompilePlanetoidPrograms,
     type DustCloudShape,
+    type LavaShape,
+    type LiquidShape,
     type SurfaceDetailShape,
   } from './PlanetoidGpuTextures'
   import { trackPalette } from '../../../types/paletteState.svelte'
   import { PlanetoidPalettes } from './PlanetoidPalettes'
   import { DustCloudPalettes } from './DustCloudPalettes'
   import { IceCapPalettes } from './IceCapPalettes'
-  import { configureNightSideLighting, configureSphericalSurfaceSampling } from './PlanetoidShaders'
+  import { LiquidPalettes } from './LiquidPalettes'
+  import { configureLiquidSurfaceSampling, configureNightSideLighting } from './PlanetoidShaders'
   import { AtmospherePalettes } from '../Atmosphere/AtmospherePalettes'
   import PlanetoidAtmosphere from '../Atmosphere/Atmosphere.svelte'
 
@@ -80,6 +87,7 @@
     dustCloudBanding,
     dustCloudStormCount,
     dustCloudStormSize,
+    dustCloudWispiness,
     dustCloudNormalStrength,
     enableSurfaceDetail,
     surfaceDetailWeights,
@@ -88,6 +96,27 @@
     surfaceDetailStrength,
     surfaceDetailAlbedo,
     surfaceDetailStrata,
+    enableLava,
+    lavaCrackCoverage,
+    lavaCrackWidth,
+    lavaCrackScale,
+    lavaLakeCoverage,
+    lavaLakeSize,
+    lavaTemperature,
+    lavaIntensity,
+    lavaCrust,
+    lavaEdgeGlow,
+    lavaCoolColor,
+    lavaHotColor,
+    lavaCoreColor,
+    enableLiquid,
+    liquidPalette,
+    liquidColor,
+    liquidCoverage,
+    liquidSize,
+    liquidDepthFalloff,
+    liquidRoughness,
+    liquidShore,
     atmospherePalette,
     enableAtmosphere,
     atmosphereIntensity,
@@ -148,6 +177,11 @@
   let surfaceColorTexture = $state<ReturnType<typeof createPlanetoidColorTexture> | undefined>(
     undefined
   )
+  let lavaTexture = $state<ReturnType<typeof createPlanetoidLavaTexture> | undefined>(undefined)
+  let liquidTexture = $state<ReturnType<typeof createPlanetoidLiquidTexture> | undefined>(undefined)
+  // Read by the surface shader, so the lake roughness changes without a re-bake.
+  const liquidRoughnessUniform = new Uniform(DefaultValues.liquidRoughness)
+  const configureSurfaceMaterial = configureLiquidSurfaceSampling(liquidRoughnessUniform)
   let color = $derived(new Color('#ffffff'))
   const initialGeometry = createIcosphere(2, 5)
   const dustCloudGeometry = new SphereGeometry(1, 96, 64)
@@ -163,6 +197,44 @@
     surfaceDetailAlbedo,
     surfaceDetailStrata,
   })
+  const showLava = $derived(enableLava && (lavaCrackCoverage > 0 || lavaLakeCoverage > 0))
+  // Only reads the lava settings while lava is on, so tweaking them when it is off doesn't
+  // re-bake the surface textures.
+  const lava = $derived<LavaShape | undefined>(
+    showLava
+      ? {
+          enableLava: true,
+          lavaCrackCoverage,
+          lavaCrackWidth,
+          lavaCrackScale,
+          lavaLakeCoverage,
+          lavaLakeSize,
+          lavaTemperature,
+          lavaCrust,
+          lavaEdgeGlow,
+          lavaCoolColor,
+          lavaHotColor,
+          lavaCoreColor,
+        }
+      : undefined
+  )
+  // The height, normal and lake-mask passes only need the lake level, so the colour settings
+  // don't re-bake them. Both are left out while lakes are off.
+  const liquidTerrain = $derived<LiquidShape | undefined>(
+    enableLiquid ? { liquidCoverage, liquidSize } : undefined
+  )
+  const liquid = $derived<LiquidShape | undefined>(
+    enableLiquid
+      ? {
+          liquidCoverage,
+          liquidSize,
+          liquidDepthFalloff,
+          liquidShore,
+          liquidColor,
+          liquidPalette: trackPalette(LiquidPalettes[liquidPalette]),
+        }
+      : undefined
+  )
   const cloudShape = $derived<DustCloudShape>({
     dustCloudCoverage,
     dustCloudWeights: { ...dustCloudWeights },
@@ -173,6 +245,7 @@
     dustCloudBanding,
     dustCloudStormCount,
     dustCloudStormSize,
+    dustCloudWispiness,
   })
   const showAtmosphere = $derived(enableAtmosphere && atmosphereIntensity > 0)
   // Threlte spreads arrays into Vector2.set(); passing a Vector2 here sets x to the
@@ -191,12 +264,36 @@
   // eslint-disable-next-line no-useless-assignment -- Read by the reactive atmosphere radius.
   let meanRadius = $state(2)
 
-  const { renderer } = useThrelte()
+  const { renderer, invalidate } = useThrelte()
 
   // The texture programs compile in the background. Generating a texture before they are ready
   // would block the page inside the first render for the whole compile.
   let baseProgramsReady = $state(false)
   let cloudProgramsReady = $state(false)
+  let lavaProgramsReady = $state(false)
+  let liquidProgramsReady = $state(false)
+
+  $effect(() => {
+    if (!renderer || !enableLiquid) return
+    let cancelled = false
+    void precompilePlanetoidPrograms(renderer, 'liquid').then(() => {
+      if (!cancelled) liquidProgramsReady = true
+    })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  $effect(() => {
+    if (!renderer || !showLava) return
+    let cancelled = false
+    void precompilePlanetoidPrograms(renderer, 'lava').then(() => {
+      if (!cancelled) lavaProgramsReady = true
+    })
+    return () => {
+      cancelled = true
+    }
+  })
 
   $effect(() => {
     if (!renderer) return
@@ -656,6 +753,8 @@
         colorTextureSize,
         {
           surfaceDetail,
+          lava,
+          liquid,
           enableIceCaps,
           iceCapCoverage,
           iceCapEdgeNoise,
@@ -779,6 +878,10 @@
       mapPreviewMaterial.map = dustCloudTexture ?? null
     } else if (viewMode === 'cloudNormal') {
       mapPreviewMaterial.map = dustCloudNormalTexture ?? null
+    } else if (viewMode === 'lavaTexture') {
+      mapPreviewMaterial.map = lavaTexture ?? null
+    } else if (viewMode === 'liquidTexture') {
+      mapPreviewMaterial.map = liquidTexture ?? null
     } else {
       mapPreviewMaterial.map = null
     }
@@ -818,6 +921,8 @@
 
     const detailOptions = {
       surfaceDetail,
+      lava,
+      liquid: liquidTerrain,
       enableIceCaps,
       iceCapCoverage,
       iceCapEdgeNoise,
@@ -851,6 +956,15 @@
     )
     surfaceNormalTexture = normalTexture
 
+    // The lake mask fills the same basins as the normal map, so it is baked from the same options.
+    const liquidMask =
+      liquidTerrain && liquidProgramsReady
+        ? traceSpan('effect:liquidTexture', () =>
+            createPlanetoidLiquidTexture(renderer, shape.noiseOffset, textureSize, detailOptions)
+          )
+        : undefined
+    liquidTexture = liquidMask
+
     if (material) {
       material.bumpMap = null
       material.normalMap = normalTexture
@@ -864,7 +978,61 @@
         surfaceNormalTexture = undefined
       }
       disposeGeneratedTexture(normalTexture)
+      if (liquidMask) {
+        if (liquidTexture === liquidMask) liquidTexture = undefined
+        disposeGeneratedTexture(liquidMask)
+      }
     }
+  })
+
+  $effect(() => {
+    if (!renderer || !showLava || !lavaProgramsReady) {
+      lavaTexture = undefined
+      return
+    }
+
+    const texture = traceSpan('effect:lavaTexture', () =>
+      createPlanetoidLavaTexture(renderer, shapeParameters.noiseOffset, colorTextureSize, {
+        lava,
+        enableVolcanoes,
+        volcanoCount,
+        volcanoScale,
+        volcanoStrength,
+        volcanoColorStrength,
+      })
+    )
+    lavaTexture = texture
+
+    return () => {
+      if (lavaTexture === texture) {
+        lavaTexture = undefined
+      }
+      disposeGeneratedTexture(texture)
+    }
+  })
+
+  // Emission is added after lighting, so the lava keeps glowing on the night side.
+  $effect(() => {
+    if (!material) return
+    const emissiveMap = showLava ? (lavaTexture ?? null) : null
+    if (material.emissiveMap !== emissiveMap) {
+      material.emissiveMap = emissiveMap
+      material.needsUpdate = true
+    }
+    material.emissive.set(emissiveMap ? 0xffffff : 0x000000)
+    material.emissiveIntensity = lavaIntensity
+  })
+
+  // The lake mask is the roughness map: the surface shader mixes toward the liquid roughness on it.
+  $effect(() => {
+    if (!material) return
+    const roughnessMap = enableLiquid ? (liquidTexture ?? null) : null
+    if (material.roughnessMap !== roughnessMap) {
+      material.roughnessMap = roughnessMap
+      material.needsUpdate = true
+    }
+    liquidRoughnessUniform.value = liquidRoughness
+    invalidate()
   })
 
   onDestroy(() => {
@@ -898,7 +1066,10 @@
       {color}
       {roughness}
       {metalness}
-      onBeforeCompile={configureSphericalSurfaceSampling}
+      oncreate={(created) => {
+        // Threlte treats on* function props as event listeners, so the hook is set here.
+        created.onBeforeCompile = configureSurfaceMaterial
+      }}
     />
     {#if showDustClouds && dustCloudTexture}
       <T.Mesh
@@ -914,7 +1085,9 @@
           depthWrite={false}
           roughness={1}
           metalness={0}
-          onBeforeCompile={configureNightSideLighting}
+          oncreate={(created) => {
+            created.onBeforeCompile = configureNightSideLighting
+          }}
         />
       </T.Mesh>
     {/if}

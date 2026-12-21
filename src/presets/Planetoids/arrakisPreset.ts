@@ -68,6 +68,7 @@ export const arrakisPreset: PlanetoidPreset = {
       stratus: 1,
       cirrus: 0.6,
       cyclones: 0,
+      banks: 0,
     },
     dustCloudCoverage: 0.4,
     dustCloudOpacity: 0.68,

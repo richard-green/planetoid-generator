@@ -14,6 +14,8 @@ export const PlanetoidPaletteNames = [
   'verdigrisOre',
   'amethystShard',
   'dune',
+  'terrestrial',
+  'verdant',
 ] as const
 
 export type PlanetoidPaletteName = (typeof PlanetoidPaletteNames)[number]
@@ -209,5 +211,31 @@ export const PlanetoidPalettes: Record<PlanetoidPaletteName, Palette> = {
     { r: 208, g: 142, b: 62, position: 0.78 },
     { r: 238, g: 196, b: 118, position: 0.9 },
     { r: 246, g: 214, b: 150, position: 1 },
+  ],
+  // Earth-like: greens and teals, then grey rock and snow at the top.
+  terrestrial: [
+    { r: 17, g: 25, b: 24, position: 0 },
+    { r: 160, g: 193, b: 133, position: 0.1 },
+    { r: 111, g: 184, b: 111, position: 0.2 },
+    { r: 114, g: 152, b: 97, position: 0.3 },
+    { r: 56, g: 90, b: 88, position: 0.4 },
+    { r: 76, g: 126, b: 120, position: 0.44 },
+    { r: 122, g: 142, b: 110, position: 0.53 },
+    { r: 100, g: 99, b: 98, position: 0.54 },
+    { r: 181, g: 183, b: 179, position: 0.61 },
+    { r: 244, g: 244, b: 241, position: 0.78 },
+  ],
+  // Lush: deep forest greens across most of the range, a narrow band of grey rock, then snow.
+  verdant: [
+    { r: 4, g: 61, b: 0, position: 0 },
+    { r: 30, g: 64, b: 2, position: 0.1 },
+    { r: 29, g: 134, b: 29, position: 0.2 },
+    { r: 53, g: 94, b: 34, position: 0.3 },
+    { r: 48, g: 85, b: 43, position: 0.38 },
+    { r: 50, g: 103, b: 61, position: 0.44 },
+    { r: 90, g: 112, b: 76, position: 0.6 },
+    { r: 100, g: 99, b: 98, position: 0.63 },
+    { r: 181, g: 183, b: 179, position: 0.65 },
+    { r: 244, g: 244, b: 241, position: 0.67 },
   ],
 }

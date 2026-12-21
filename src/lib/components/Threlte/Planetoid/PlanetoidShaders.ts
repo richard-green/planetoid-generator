@@ -1,5 +1,6 @@
 import { ShaderChunk, type MeshStandardMaterial } from 'three'
 import { surfaceDetailGlsl, surfaceDetailUniformsGlsl } from './PlanetoidSurfaceDetail'
+import { lavaGlsl, lavaUniformsGlsl } from './PlanetoidLava'
 
 const MAX_PALETTE = 16
 
@@ -46,7 +47,50 @@ export function configureSphericalSurfaceSampling(shader: ShaderParameters) {
         '#include <normal_fragment_maps>',
         ShaderChunk.normal_fragment_maps.replaceAll('vNormalMapUv', 'surfaceUv')
       )
+      .replace(
+        '#include <emissivemap_fragment>',
+        ShaderChunk.emissivemap_fragment.replaceAll('vEmissiveMapUv', 'surfaceUv')
+      )
   )
+}
+
+/**
+ * The surface material's shader setup when its roughness map is a lake mask: the mask mixes the
+ * material's roughness toward the given uniform's value.
+ */
+export function configureLiquidSurfaceSampling(liquidRoughness: { value: number }) {
+  return (shader: ShaderParameters) => {
+    configureSphericalSurfaceSampling(shader)
+    shader.uniforms.uLiquidRoughness = liquidRoughness
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uLiquidRoughness;')
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `
+        float roughnessFactor = roughness;
+        vec2 liquidSurface = vec2(0.0);
+        #ifdef USE_ROUGHNESSMAP
+          liquidSurface = texture2D(roughnessMap, surfaceUv).rg;
+          // A hard switch on the filtered mask's half-way contour. Any blend passes through medium
+          // roughness, which near the glint is brighter than both the glossy water and the rough
+          // land, so every shoreline there lights up as a bright rim.
+          liquidSurface = step(vec2(0.5), liquidSurface);
+          roughnessFactor = mix(roughnessFactor, uLiquidRoughness, liquidSurface.g);
+        #endif
+      `
+      )
+      // Liquids are not metallic; a metallic sheen on the land would also outline every shore.
+      .replace(
+        '#include <metalnessmap_fragment>',
+        'float metalnessFactor = metalness * (1.0 - liquidSurface.r);'
+      )
+      // Lake surfaces are flat, so the water takes the mesh's own normal. The normal map, filtered
+      // across the waterline, tilts the water's edge pixels enough to catch the glint.
+      .replace(
+        '#include <clearcoat_normal_fragment_begin>',
+        'normal = normalize(mix(normal, nonPerturbedNormal, liquidSurface.g));\n#include <clearcoat_normal_fragment_begin>'
+      )
+  }
 }
 
 export const vertexShader = `
@@ -69,6 +113,16 @@ export const fragmentShader = `
   uniform vec3 uSeed;
   uniform vec3 uTint;
   uniform int uEnableIceCaps;
+  ${lavaUniformsGlsl}
+  uniform int uEnableLiquid;
+  uniform float uLiquidCoverage;
+  uniform float uLiquidSize;
+  uniform float uLiquidDepthFalloff;
+  uniform float uLiquidShore;
+  uniform vec3 uLiquidColor;
+  uniform int uLiquidPaletteSize;
+  uniform vec3 uLiquidPalette[${MAX_PALETTE}];
+  uniform float uLiquidPalettePositions[${MAX_PALETTE}];
   uniform float uIceCapCoverage;
   uniform float uIceCapEdgeNoise;
   uniform float uSnowExtent;
@@ -88,7 +142,7 @@ export const fragmentShader = `
   uniform float uColorSwirlPersistence;
   uniform float uColorSwirlLacunarity;
   uniform float uDustCloudCoverage;
-  uniform float uDustCloudWeights[4];
+  uniform float uDustCloudWeights[5];
   uniform float uDustCloudOpacity;
   uniform float uDustCloudFrequency;
   uniform float uDustCloudSwirliness;
@@ -96,6 +150,7 @@ export const fragmentShader = `
   uniform float uDustCloudBanding;
   uniform int uDustCloudStormCount;
   uniform float uDustCloudStormSize;
+  uniform float uDustCloudWispiness;
   uniform float uDustCloudRelief;
   ${surfaceDetailUniformsGlsl}
   uniform float uTextureScale;
@@ -818,6 +873,84 @@ export const fragmentShader = `
     return smoothstep(0.18, 0.4, ridgeHeight);
   }
 
+  // The swirl-warped, remapped position every terrain feature is built on.
+  vec3 terrainRemappedPos(vec3 spherePos, vec3 seed) {
+    float warpX = fractalNoise(spherePos * 7.3 + seed * 0.43 + vec3(13.1, 37.2, 73.8));
+    float warpY = fractalNoise(spherePos * 6.7 + seed * 0.57 + vec3(29.4, 11.8, 47.3));
+    float warpZ = fractalNoise(spherePos * 8.1 + seed * 0.49 + vec3(41.7, 59.6, 19.5));
+    vec3 warpedSpherePos = normalize(spherePos + vec3(warpX, warpY, warpZ) * (0.22 * uSwirliness));
+    return vec3(
+      dot(warpedSpherePos, vec3(0.00, 0.83, 0.56)),
+      dot(warpedSpherePos, vec3(0.56, 0.00, 0.83)),
+      dot(warpedSpherePos, vec3(0.83, 0.56, 0.00))
+    );
+  }
+
+  // The terrain's low-frequency height (broad bumps, ridges and rifts, craters, volcanoes),
+  // without fine grain. Lakes fill it, so every pass that needs the lakes uses this one function
+  // and they line up exactly.
+  float broadTerrainHeight(vec2 uv, vec3 remappedPos, vec3 seed, out float bumpBase, out float ridgeHeight) {
+    float craterCoverage = 0.0;
+    float volcanoCoverage = 0.0;
+    float craterHeight = (uEnableCraters == 1) ? accumulateCraterHeight(uv, craterCoverage) : 0.0;
+    float volcanoHeight = (uEnableVolcanoes == 1) ? accumulateVolcanoHeight(uv, volcanoCoverage) : 0.0;
+    float ridgeRift = 0.0;
+    ridgeHeight = 0.0;
+    if (uEnableRidges == 1 || uEnableRifts == 1) {
+      vec2 ridgeRiftSignalsLocal = ridgeRiftSignals(remappedPos, seed);
+      float blend = uRidgesRiftsBlend;
+      float ridgeTerm = (uEnableRidges == 1)
+        ? ridgeRiftSignalsLocal.x * (1.0 - blend) * uRidgeElevation
+        : 0.0;
+      float riftTerm = (uEnableRifts == 1) ? -ridgeRiftSignalsLocal.y * blend : 0.0;
+      ridgeHeight = ridgeTerm;
+      ridgeRift = ridgeTerm + riftTerm;
+    }
+    float featureCoverage = max(craterCoverage, volcanoCoverage);
+    ridgeHeight *= 1.0 - featureCoverage;
+    ridgeRift *= 1.0 - featureCoverage;
+
+    bumpBase = fractalNoise(remappedPos * 8.7 + seed * 1.03 + vec3(1.1, 2.3, 3.7));
+    return bumpBase * 0.55 + ridgeRift + craterHeight * uCraterStrength + volcanoHeight;
+  }
+
+  // The water table rises and falls slowly across the planet, so lakes gather into larger bodies
+  // in some regions and leave others dry. Lake size scales those regions: larger lakes come from
+  // broader, deeper swings, which the basins' own small bumps matter less against.
+  float liquidLevelHeight(vec3 spherePos, vec3 seed) {
+    float size = clamp(uLiquidSize, 0.25, 4.0);
+    float regional = fractalNoise(spherePos * (1.6 / size) + seed * 0.71 + vec3(53.7, 19.3, 7.9));
+    float swing = 0.22 * sqrt(size);
+    return mix(-0.6, 0.6, uLiquidCoverage) + regional * swing;
+  }
+
+  // Lake depth at a point. Larger lakes weigh the fine bumps less, so they take broad outlines
+  // instead of breaking up along every small rise.
+  float liquidDepth(vec3 spherePos, vec3 seed, float broadHeight, float bumpBase) {
+    float smoothing = smoothstep(0.5, 3.0, uLiquidSize) * 0.75;
+    return liquidLevelHeight(spherePos, seed) - (broadHeight - bumpBase * 0.55 * smoothing);
+  }
+
+  // 1 under the lake surface, easing to 0 across a narrow shoreline.
+  float liquidMask(float depth) {
+    return smoothstep(0.0, 0.012, depth) * step(0.001, uLiquidCoverage);
+  }
+
+  // The height pass lowers the land toward the lake surface just above the waterline, so the
+  // shore slopes into the water instead of dropping as a cliff. The slope is all on the land side:
+  // the water itself is perfectly flat, so its gloss has no tilted normals to catch the sun on.
+  float liquidBankMask(float depth) {
+    return smoothstep(-0.05, 0.0, depth) * step(0.001, uLiquidCoverage);
+  }
+
+  // Gloss covers the water, starting a hair inside the colour edge so the normal map's taps
+  // across the waterline don't meet it.
+  float liquidGlossMask(float depth) {
+    return smoothstep(0.004, 0.016, depth) * step(0.001, uLiquidCoverage);
+  }
+
+  ${lavaGlsl}
+
   ${surfaceDetailGlsl}
 
   float sampleSurfaceDisplacement(vec2 uv, bool includeDebugGuides) {
@@ -837,40 +970,11 @@ export const fragmentShader = `
     );
 
     vec3 seed = uSeed;
+    vec3 remappedPos = terrainRemappedPos(spherePos, seed);
 
-    float warpX = fractalNoise(spherePos * 7.3 + seed * 0.43 + vec3(13.1, 37.2, 73.8));
-    float warpY = fractalNoise(spherePos * 6.7 + seed * 0.57 + vec3(29.4, 11.8, 47.3));
-    float warpZ = fractalNoise(spherePos * 8.1 + seed * 0.49 + vec3(41.7, 59.6, 19.5));
-    float swirlStrength = 0.22 * uSwirliness;
-    vec3 warpedSpherePos = normalize(spherePos + vec3(warpX, warpY, warpZ) * swirlStrength);
-
-    vec3 remappedPos = vec3(
-      dot(warpedSpherePos, vec3(0.00, 0.83, 0.56)),
-      dot(warpedSpherePos, vec3(0.56, 0.00, 0.83)),
-      dot(warpedSpherePos, vec3(0.83, 0.56, 0.00))
-    );
-
-    float craterCoverage = 0.0;
-    float volcanoCoverage = 0.0;
-    float craterHeight = (uEnableCraters == 1) ? accumulateCraterHeight(uv, craterCoverage) : 0.0;
-    float volcanoHeight = (uEnableVolcanoes == 1) ? accumulateVolcanoHeight(uv, volcanoCoverage) : 0.0;
-    float ridgeRift = 0.0;
-    float ridgeHeight = 0.0;
-    if (uEnableRidges == 1 || uEnableRifts == 1) {
-      vec2 ridgeRiftSignalsLocal = ridgeRiftSignals(remappedPos, seed);
-      float blend = uRidgesRiftsBlend;
-      float ridgeTerm = (uEnableRidges == 1)
-        ? ridgeRiftSignalsLocal.x * (1.0 - blend) * uRidgeElevation
-        : 0.0;
-      float riftTerm = (uEnableRifts == 1) ? -ridgeRiftSignalsLocal.y * blend : 0.0;
-      ridgeHeight = ridgeTerm;
-      ridgeRift = ridgeTerm + riftTerm;
-    }
-    float featureCoverage = max(craterCoverage, volcanoCoverage);
-    ridgeHeight *= 1.0 - featureCoverage;
-    ridgeRift *= 1.0 - featureCoverage;
-
-    float bumpBase = fractalNoise(remappedPos * 8.7 + seed * 1.03 + vec3(1.1, 2.3, 3.7));
+    float bumpBase;
+    float ridgeHeight;
+    float broadHeight = broadTerrainHeight(uv, remappedPos, seed, bumpBase, ridgeHeight);
     float bumpDust = fractalNoise(remappedPos * 93.0 + seed * 1.79 + vec3(11.3, 17.9, 23.1));
     float bumpGrain = fractalNoise(remappedPos * 187.0 + seed * 2.41 + vec3(29.3, 31.7, 37.1));
 
@@ -891,14 +995,11 @@ export const fragmentShader = `
     }
 
     float terrainHeight =
-      bumpBase * 0.55 +
+      broadHeight +
       bumpDust * 0.2 * polarHighFrequencyScale +
       bumpGrain * 0.1 * polarHighFrequencyScale +
-      ridgeRift +
       brightSpeckles * 0.75 * polarHighFrequencyScale -
       darkSpeckles * 0.55 * polarHighFrequencyScale;
-    terrainHeight += craterHeight * uCraterStrength;
-    terrainHeight += volcanoHeight;
     if (uEnableSurfaceDetail == 1) {
       // The normal pass differences heights one texel apart, so scaling by 1 / texel makes the
       // detail's slope independent of texture resolution.
@@ -906,6 +1007,22 @@ export const fragmentShader = `
       float detailHeight = surfaceDetailSample(spherePos, detailTexel).x;
       terrainHeight += detailHeight / (1.6 * max(uSurfaceDetailScale, 0.05)) *
         uSurfaceDetailStrength * 0.5 / detailTexel;
+    }
+    if (uEnableLava == 1) {
+      // Lakes settle to a smooth, slightly sunken surface; cracks are cut into the ground.
+      vec4 lava = lavaSignals(spherePos, seed, 0.0);
+      float lakeSurface = bumpBase * 0.06 - 0.3;
+      terrainHeight = mix(terrainHeight, lakeSurface, lava.y);
+      terrainHeight -= lava.w * 0.3 * (1.0 - lava.y);
+    }
+    if (uEnableLiquid == 1) {
+      // The lake surface is level, so the normal map is flat across it.
+      float levelHeight = liquidLevelHeight(spherePos, seed);
+      terrainHeight = mix(
+        terrainHeight,
+        levelHeight,
+        liquidBankMask(liquidDepth(spherePos, seed, broadHeight, bumpBase))
+      );
     }
     float iceFractures;
     vec2 iceMargin;
@@ -966,6 +1083,50 @@ export const fragmentShader = `
     return clamp((wet - dry - 0.3) * 1.3, -1.0, 1.0);
   }
 
+  // Faint strands within a short reach outside a deck's edge, strongest right at the edge.
+  float cloudThreads(float field, float threshold, float threads, float wisp) {
+    float reach = smoothstep(threshold - 0.4, threshold, field);
+    return threads * reach * reach * 0.8 * wisp;
+  }
+
+  // Blender's Noise Texture (fBm, normalised to [0, 1]) with fractional detail and distortion,
+  // so node values from Blender carry over. Our gradients are unit length and Blender's are
+  // sqrt(2), hence the 1.39. Octaves stop at 7: finer ones are below a texel of the cloud map.
+  float blenderNoise(vec3 p, float detail, float roughness, float distortion) {
+    if (distortion != 0.0) {
+      p += vec3(
+        perlin3(p + vec3(13.5, 47.2, 91.3)),
+        perlin3(p + vec3(73.9, 21.7, 5.1)),
+        perlin3(p + vec3(37.3, 88.1, 61.7))
+      ) * (1.39 * distortion);
+    }
+    float octaves = min(detail, 7.0);
+    float whole = floor(octaves);
+    float frequency = 1.0;
+    float amplitude = 1.0;
+    float maxAmplitude = 0.0;
+    float sum = 0.0;
+    for (int i = 0; i < 8 * uOne; i++) {
+      if (float(i) > whole) break;
+      sum += perlin3(p * frequency) * 1.39 * amplitude;
+      maxAmplitude += amplitude;
+      amplitude *= roughness;
+      frequency *= 2.0;
+    }
+    float value = 0.5 * sum / maxAmplitude + 0.5;
+    float remainder = octaves - whole;
+    if (remainder > 0.0) {
+      float extended = sum + perlin3(p * frequency) * 1.39 * amplitude;
+      value = mix(value, 0.5 * extended / (maxAmplitude + amplitude) + 0.5, remainder);
+    }
+    return value;
+  }
+
+  // Blender's linear two-stop Color Ramp, black at a to white at b.
+  float blenderRamp(float x, float a, float b) {
+    return clamp((x - a) / (b - a), 0.0, 1.0);
+  }
+
   // Layered atmosphere. Returns x = palette value in [-1, 1], y = cloud thickness in [0, 1]
   // (smooth, no hard coverage edge), z = final alpha, w = coverage mask.
   // shade is a light-independent self-shadowing term in [-1, 1], kept separate from the
@@ -992,6 +1153,7 @@ export const fragmentShader = `
     float stratusWeight = clamp(uDustCloudWeights[1], 0.0, 1.0);
     float cirrusWeight = clamp(uDustCloudWeights[2], 0.0, 1.0);
     float cycloneWeight = clamp(uDustCloudWeights[3], 0.0, 1.0);
+    float banksWeight = clamp(uDustCloudWeights[4], 0.0, 1.0);
 
     // Turbulent advection: large eddies that make band edges meander.
     vec3 turbulence = vec3(
@@ -1061,6 +1223,41 @@ export const fragmentShader = `
     }
 
     vec3 cloudPos = flow * frequency;
+
+    // Wispiness: a fine two-scale curl of the field tears edges into tendrils, and fibres
+    // stretched along the wind fray the margins of the cumulus, stratus and cyclone decks.
+    float wisp = clamp(uDustCloudWispiness, 0.0, 1.0);
+    float filigree = 0.0;
+    float threads = 0.0;
+    if (wisp > 0.001) {
+      vec3 curl = vec3(
+        cloudFbm(cloudPos * 6.5 + seed * 2.61 + vec3(23.3, 5.1, 67.9), 3),
+        cloudFbm(cloudPos * 6.5 + seed * 2.47 + vec3(71.7, 43.9, 13.1), 3),
+        cloudFbm(cloudPos * 6.5 + seed * 2.83 + vec3(9.1, 87.3, 39.7), 3)
+      );
+      vec3 fineCurl = vec3(
+        perlin3(cloudPos * 17.0 + seed * 3.11 + vec3(53.1, 29.9, 7.3)),
+        perlin3(cloudPos * 17.0 + seed * 3.29 + vec3(17.7, 61.3, 83.9)),
+        perlin3(cloudPos * 17.0 + seed * 3.47 + vec3(91.3, 11.1, 47.7))
+      );
+      cloudPos += (curl * 0.07 + fineCurl * 0.018) * wisp;
+
+      // Ridged noise stretched east-west: thin bright threads where it peaks, gaps between.
+      vec3 fibrePos = vec3(cloudPos.x * 7.0, cloudPos.y * 26.0, cloudPos.z * 7.0);
+      float fibre = 1.0 - abs(cloudFbm(fibrePos + seed * 3.67 + vec3(37.9, 71.3, 5.7), 3));
+      vec3 strandPos = vec3(cloudPos.x * 14.0, cloudPos.y * 40.0, cloudPos.z * 14.0);
+      float strand = 1.0 - abs(perlin3(strandPos + seed * 3.91 + vec3(13.3, 3.9, 59.1)));
+      float fibres = fibre * 0.7 + strand * 0.3;
+      // 1 in the gaps between fibres, 0 on them.
+      filigree = 1.0 - smoothstep(0.55, 0.92, fibres);
+      // The fibres' thin crests, trailed off each cloud's margin into the clear air.
+      threads = smoothstep(0.8, 0.97, fibres);
+    }
+    // How far the lower decks' fields are pulled down: margins fray into fibres while the
+    // thick interiors, far above the threshold, stay solid.
+    float fray = filigree * 0.45 * wisp;
+    float edgeWidth = mix(1.0, 0.7, wisp);
+
     float macro = cloudFbm(cloudPos * 1.6 + seed * 1.23 + vec3(31.7, 19.3, 47.1), 3);
     float weather = circulation * 0.75 + macro * 0.6;
     float threshold = mix(0.5, -0.6, uDustCloudCoverage);
@@ -1077,7 +1274,10 @@ export const fragmentShader = `
       float erosion = worleyFbm(cloudPos * 9.0 + seed * 1.87 + vec3(5.9, 63.7, 21.3), 2.3, 0.5);
       float puff = (billow - 0.48) * 1.7 + perlinBase * 0.4 + (erosion - 0.48) * 0.35;
       float field = puff + weather * 0.8;
-      cumulusCover = smoothstep(threshold, threshold + 0.28, field) * cumulusWeight * eyeGate;
+      field -= fray;
+      cumulusCover =
+        smoothstep(threshold, threshold + 0.28 * edgeWidth, field) * cumulusWeight * eyeGate;
+      cumulusCover = max(cumulusCover, cloudThreads(field, threshold, threads, wisp) * cumulusWeight * eyeGate);
       cumulusThick = clamp((field - threshold) / 0.6, 0.0, 1.0);
       cumulusShade = clamp((billow - 0.48) * 3.0 + perlinBase * 0.3, -1.0, 1.0);
       cumulusValue = clamp(mix(-0.2, 0.85, cumulusThick) + cumulusShade * 0.22, -1.0, 1.0);
@@ -1097,10 +1297,41 @@ export const fragmentShader = `
       float front = 1.0 - abs(sin(latitude * 5.0 + macro * 2.4 + frontPhase));
       float midLatitudes = cloudGauss(abs(latitude), 0.85, 0.4);
       float field = sheet * 0.55 + streak * 0.2 + weather * 0.7 + (front - 0.5) * 0.45 * midLatitudes * uDustCloudBanding;
-      stratusCover = smoothstep(threshold - 0.12, threshold + 0.5, field) * stratusWeight * eyeGate;
+      field -= fray;
+      stratusCover =
+        smoothstep(threshold - 0.12 * edgeWidth, threshold + 0.5 * edgeWidth, field) *
+        stratusWeight *
+        eyeGate;
+      stratusCover = max(stratusCover, cloudThreads(field, threshold, threads, wisp) * stratusWeight * eyeGate);
       stratusThick = clamp((field - threshold) / 1.1, 0.0, 1.0);
       stratusValue = mix(-0.4, 0.35, stratusThick);
       stratusShade = streak * 0.6;
+    }
+
+    // Cloud banks: ported from a Blender volumetric cloud material (two billow layers, minus
+    // large distorted holes and a finely detailed erosion). The volume's x1000 density made its
+    // edges hard, so the edge here is narrow too.
+    float banksCover = 0.0;
+    float banksThick = 0.0;
+    float banksValue = 0.0;
+    float banksShade = 0.0;
+    if (banksWeight > 0.001) {
+      // Blender's generated coordinates span the object's bounds, half its object coordinates.
+      vec3 generated = cloudPos * 0.5 + seed * 0.37;
+      vec3 objectPos = cloudPos + seed * 0.53 + vec3(17.3, 5.9, 41.1);
+      float billowA = blenderNoise(generated * 2.5 + vec3(3.1, 7.9, 1.3), 10.0, 0.8, 0.0);
+      float billowB = blenderNoise(objectPos * 5.8, 8.0, 0.873, 0.0);
+      float holes = blenderNoise(generated * 2.0 + vec3(29.7, 11.3, 53.9), 8.9, 0.827, 1.1);
+      float erosionNoise = blenderNoise(generated * 4.0 + vec3(61.1, 37.7, 7.3), 15.0, 0.967, 1.0);
+      float billows = blenderRamp(billowA, 0.5, 1.0) + blenderRamp(billowB, 0.5909, 1.0);
+      float erosion = blenderRamp(erosionNoise, 0.4991, 0.7818) - blenderRamp(holes, 0.4291, 0.96);
+      float field = billows - blenderRamp(holes, 0.4218, 1.0) - erosion;
+      // Coverage 0.5 is the original material; weather adds the planet's banding.
+      field += (uDustCloudCoverage - 0.5) * 0.9 + weather * 0.25 - fray;
+      banksCover = smoothstep(0.0, 0.06 * edgeWidth, field) * banksWeight * eyeGate;
+      banksThick = smoothstep(0.0, 0.7, field);
+      banksShade = clamp((billows - 0.5) * 1.6 - erosion, -1.0, 1.0);
+      banksValue = clamp(mix(-0.1, 0.9, banksThick) + banksShade * 0.2, -1.0, 1.0);
     }
 
     // Cyclone deck: dense spiral cloud with its own relief; the eye stays clear.
@@ -1109,8 +1340,8 @@ export const fragmentShader = `
     float stormValue = 0.0;
     if (stormDensity > 0.001) {
       float stormNoise = cloudFbm(cloudPos * 5.0 + seed * 2.21 + vec3(9.3, 71.1, 33.7), 4);
-      float field = stormDensity * (0.85 + 0.3 * stormNoise);
-      stormCover = smoothstep(0.08, 0.3, field) * cycloneWeight;
+      float field = stormDensity * (0.85 + 0.3 * stormNoise) - fray * 0.6;
+      stormCover = smoothstep(0.08, 0.08 + 0.22 * edgeWidth, field) * cycloneWeight;
       stormThick = clamp(field, 0.0, 1.0);
       stormValue = mix(0.15, 1.0, stormThick);
     }
@@ -1133,22 +1364,26 @@ export const fragmentShader = `
     }
 
     // Stack low to high. Cirrus darkens the decks beneath it as a stand-in for its shadow.
-    float lowCover = 1.0 - (1.0 - cumulusCover) * (1.0 - stratusCover) * (1.0 - stormCover);
+    float lowCover =
+      1.0 - (1.0 - cumulusCover) * (1.0 - stratusCover) * (1.0 - banksCover) * (1.0 - stormCover);
     float value = -0.25;
     value = mix(value, cumulusValue, cumulusCover);
     value = mix(value, stratusValue, stratusCover);
+    value = mix(value, banksValue, banksCover);
     value = mix(value, stormValue, stormCover);
     value -= cirrusCover * lowCover * 0.22;
     value = mix(value, cirrusValue, cirrusCover);
 
     float totalCover = 1.0 - (1.0 - lowCover) * (1.0 - cirrusCover);
-    float shadeWeight = cumulusCover + stratusCover + stormCover + cirrusCover;
-    shade = (cumulusShade * cumulusCover + stratusShade * stratusCover + stormShade * stormCover) /
+    float shadeWeight = cumulusCover + stratusCover + banksCover + stormCover + cirrusCover;
+    shade = (cumulusShade * cumulusCover + stratusShade * stratusCover + banksShade * banksCover +
+      stormShade * stormCover) /
       max(shadeWeight, 1e-3);
 
     float thickness = clamp(
       cumulusThick * cumulusWeight +
       stratusThick * stratusWeight * 0.5 +
+      banksThick * banksWeight +
       stormThick * cycloneWeight +
       cirrusThick * cirrusWeight * 0.25,
       0.0,
@@ -1289,6 +1524,45 @@ export const fragmentShader = `
     }
 #endif
 
+#if MODE == 7
+    {
+      float theta = uv.x * TAU;
+      float phi = uv.y * PI;
+      vec3 spherePos = vec3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta));
+      float caldera = (uEnableVolcanoes == 1)
+        ? accumulateVolcanoColorSignals(uv).y / max(uVolcanoColorStrength, 1e-3)
+        : 0.0;
+      vec4 lava = lavaSignals(spherePos, uSeed, caldera);
+      // A faint warm halo on the crust next to the lava, so the glow spills over the edges.
+      vec3 emission = lavaEmission(lava.x) + lavaEmission(0.3) * lava.z * uLavaEdgeGlow;
+      gl_FragColor = vec4(clamp(emission, 0.0, 1.0), 1.0);
+      return;
+    }
+#endif
+
+#if MODE == 8
+    {
+      // The surface material's roughness map: red is the water (no metalness), green the gloss,
+      // which stops short of the shore.
+      float theta = uv.x * TAU;
+      float phi = uv.y * PI;
+      vec3 spherePos = vec3(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta));
+      vec3 remappedPos = terrainRemappedPos(spherePos, uSeed);
+      float bumpBase;
+      float ridgeHeight;
+      float broadHeight = broadTerrainHeight(uv, remappedPos, uSeed, bumpBase, ridgeHeight);
+      float depth = liquidDepth(spherePos, uSeed, broadHeight, bumpBase);
+      vec2 liquid = vec2(liquidMask(depth), liquidGlossMask(depth));
+      float iceFractures;
+      vec2 iceMargin;
+      vec4 iceCover = sampleIceCover(spherePos, uSeed, iceFractures, iceMargin);
+      // Frozen where the ice caps reach.
+      liquid *= 1.0 - max(iceCover.x, iceCover.y) * (1.0 - exposedRidgeMask(ridgeHeight));
+      gl_FragColor = vec4(liquid, 0.0, 1.0);
+      return;
+    }
+#endif
+
 #if MODE == 0
     // Colour-only warping leaves terrain features and their normal maps aligned.
     vec3 colorWarp = vec3(
@@ -1355,6 +1629,35 @@ export const fragmentShader = `
       float detailAlbedoTexel = TAU / max(uResolution.x, 1.0);
       float detailAlbedo = surfaceDetailSample(spherePos, detailAlbedoTexel).y;
       finalColor *= clamp(1.0 + detailAlbedo * uSurfaceDetailAlbedo, 0.15, 2.0);
+    }
+
+    if (uEnableLava == 1) {
+      float caldera = volcanoColorSignals.y / max(uVolcanoColorStrength, 1e-3);
+      vec4 lava = lavaSignals(spherePos, seed, caldera);
+      // Cooled basalt crust around the lava, and a dark skin on the lava itself: the glow
+      // comes from the emissive map, so a bright albedo would look like orange paint by day.
+      vec3 basalt = vec3(0.04, 0.034, 0.032) * (0.8 + 0.4 * (colorFine * 0.5 + 0.5));
+      finalColor = mix(finalColor, basalt, clamp(lava.z * uLavaCrust, 0.0, 1.0));
+      finalColor = mix(finalColor, vec3(0.07, 0.025, 0.015), max(lava.x, lava.y));
+    }
+
+    if (uEnableLiquid == 1) {
+      float liquidBumpBase;
+      float liquidRidgeHeight;
+      float broadHeight =
+        broadTerrainHeight(uv, remappedPos, seed, liquidBumpBase, liquidRidgeHeight);
+      float depth = liquidDepth(spherePos, seed, broadHeight, liquidBumpBase);
+      float liquid = liquidMask(depth);
+      // Ground just above the waterline is darker where it is wet.
+      float wet = smoothstep(-0.05, 0.0, depth) * (1.0 - liquid);
+      finalColor *= 1.0 - wet * uLiquidShore * 0.55;
+      float deepness = 1.0 - exp(-max(depth, 0.0) * uLiquidDepthFalloff * 3.0);
+      vec3 liquidColor =
+        samplePalette(deepness, uLiquidPaletteSize, uLiquidPalette, uLiquidPalettePositions) *
+        uLiquidColor;
+      // The shallows let a little of the lake bed show through.
+      liquidColor = mix(finalColor * liquidColor * 2.0, liquidColor, mix(0.55, 1.0, deepness));
+      finalColor = mix(finalColor, liquidColor, liquid);
     }
 
     if (uEnableIceCaps == 1 && uIceCapCoverage > 0.0) {

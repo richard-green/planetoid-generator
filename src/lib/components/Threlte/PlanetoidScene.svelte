@@ -7,6 +7,7 @@
   import { downloadScenePng as downloadScenePngFile } from '../../utils/downloadScenePng'
   import { applyCameraView, readCameraView, type CameraView } from '../../utils/cameraView'
   import Planetoid from './Planetoid/Planetoid.svelte'
+  import EmissiveBloom from './Bloom/EmissiveBloom.svelte'
   import { DefaultValues, type PlanetoidViewMode } from './Planetoid/PlanetoidSettings'
   import type {
     DustCloudWeights,
@@ -18,6 +19,7 @@
   import type { AtmospherePaletteName } from './Atmosphere/AtmospherePalettes'
   import type { TextureSize } from '../../types/textureSize'
   import type { IceCapPaletteName } from './Planetoid/IceCapPalettes'
+  import type { LiquidPaletteName } from './Planetoid/LiquidPalettes'
   import { DefaultSceneValues } from './SceneSettings'
   import { sunPosition } from './SceneSettings'
 
@@ -55,6 +57,7 @@
     dustCloudBanding?: number
     dustCloudStormCount?: number
     dustCloudStormSize?: number
+    dustCloudWispiness?: number
     dustCloudNormalStrength?: number
     enableSurfaceDetail?: boolean
     surfaceDetailWeights?: SurfaceDetailWeights
@@ -63,6 +66,30 @@
     surfaceDetailStrength?: number
     surfaceDetailAlbedo?: number
     surfaceDetailStrata?: number
+    enableLava?: boolean
+    lavaCrackCoverage?: number
+    lavaCrackWidth?: number
+    lavaCrackScale?: number
+    lavaLakeCoverage?: number
+    lavaLakeSize?: number
+    lavaTemperature?: number
+    lavaIntensity?: number
+    lavaCrust?: number
+    lavaEdgeGlow?: number
+    lavaCoolColor?: string
+    lavaHotColor?: string
+    lavaCoreColor?: string
+    lavaBloomStrength?: number
+    lavaBloomRadius?: number
+    lavaBloomThreshold?: number
+    enableLiquid?: boolean
+    liquidPalette?: LiquidPaletteName
+    liquidColor?: string
+    liquidCoverage?: number
+    liquidSize?: number
+    liquidDepthFalloff?: number
+    liquidRoughness?: number
+    liquidShore?: number
     atmospherePalette?: AtmospherePaletteName
     enableAtmosphere?: boolean
     atmosphereIntensity?: number
@@ -145,6 +172,7 @@
     dustCloudBanding = DefaultValues.dustCloudBanding,
     dustCloudStormCount = DefaultValues.dustCloudStormCount,
     dustCloudStormSize = DefaultValues.dustCloudStormSize,
+    dustCloudWispiness = DefaultValues.dustCloudWispiness,
     dustCloudNormalStrength = DefaultValues.dustCloudNormalStrength,
     enableSurfaceDetail = DefaultValues.enableSurfaceDetail,
     surfaceDetailWeights = DefaultValues.surfaceDetailWeights,
@@ -153,6 +181,30 @@
     surfaceDetailStrength = DefaultValues.surfaceDetailStrength,
     surfaceDetailAlbedo = DefaultValues.surfaceDetailAlbedo,
     surfaceDetailStrata = DefaultValues.surfaceDetailStrata,
+    enableLava = DefaultValues.enableLava,
+    lavaCrackCoverage = DefaultValues.lavaCrackCoverage,
+    lavaCrackWidth = DefaultValues.lavaCrackWidth,
+    lavaCrackScale = DefaultValues.lavaCrackScale,
+    lavaLakeCoverage = DefaultValues.lavaLakeCoverage,
+    lavaLakeSize = DefaultValues.lavaLakeSize,
+    lavaTemperature = DefaultValues.lavaTemperature,
+    lavaIntensity = DefaultValues.lavaIntensity,
+    lavaCrust = DefaultValues.lavaCrust,
+    lavaEdgeGlow = DefaultValues.lavaEdgeGlow,
+    lavaCoolColor = DefaultValues.lavaCoolColor,
+    lavaHotColor = DefaultValues.lavaHotColor,
+    lavaCoreColor = DefaultValues.lavaCoreColor,
+    lavaBloomStrength = DefaultValues.lavaBloomStrength,
+    lavaBloomRadius = DefaultValues.lavaBloomRadius,
+    lavaBloomThreshold = DefaultValues.lavaBloomThreshold,
+    enableLiquid = DefaultValues.enableLiquid,
+    liquidPalette = DefaultValues.liquidPalette,
+    liquidColor = DefaultValues.liquidColor,
+    liquidCoverage = DefaultValues.liquidCoverage,
+    liquidSize = DefaultValues.liquidSize,
+    liquidDepthFalloff = DefaultValues.liquidDepthFalloff,
+    liquidRoughness = DefaultValues.liquidRoughness,
+    liquidShore = DefaultValues.liquidShore,
     atmospherePalette = DefaultValues.atmospherePalette,
     enableAtmosphere = DefaultValues.enableAtmosphere,
     atmosphereIntensity = DefaultValues.atmosphereIntensity,
@@ -235,6 +287,7 @@
     dustCloudBanding,
     dustCloudStormCount,
     dustCloudStormSize,
+    dustCloudWispiness,
     dustCloudNormalStrength,
     enableSurfaceDetail,
     surfaceDetailWeights,
@@ -243,6 +296,30 @@
     surfaceDetailStrength,
     surfaceDetailAlbedo,
     surfaceDetailStrata,
+    enableLava,
+    lavaCrackCoverage,
+    lavaCrackWidth,
+    lavaCrackScale,
+    lavaLakeCoverage,
+    lavaLakeSize,
+    lavaTemperature,
+    lavaIntensity,
+    lavaCrust,
+    lavaEdgeGlow,
+    lavaCoolColor,
+    lavaHotColor,
+    lavaCoreColor,
+    lavaBloomStrength,
+    lavaBloomRadius,
+    lavaBloomThreshold,
+    enableLiquid,
+    liquidPalette,
+    liquidColor,
+    liquidCoverage,
+    liquidSize,
+    liquidDepthFalloff,
+    liquidRoughness,
+    liquidShore,
     atmospherePalette,
     enableAtmosphere,
     atmosphereIntensity,
@@ -317,6 +394,7 @@
   }
 
   const { camera, renderer, scene, invalidate } = useThrelte()
+  let bloomRef: EmissiveBloom | undefined = $state(undefined)
   const tiltRadians = $derived(viewMode === 'mesh' ? (axialTilt * Math.PI) / 180 : 0)
   const lightPosition = $derived(sunPosition(sunElevation, sunAscension))
 
@@ -423,7 +501,9 @@
   }
 
   export function downloadScenePng(fileName = 'planetoid-render.png') {
-    return downloadScenePngFile(renderer, scene, $camera, fileName)
+    return downloadScenePngFile(renderer, scene, $camera, fileName, 1200, 1, false, () =>
+      bloomRef?.render()
+    )
   }
 
   export function setCameraView(view: CameraView) {
@@ -459,3 +539,12 @@
     <Planetoid bind:this={planetoidRef} {settings} />
   </T.Group>
 </T.Group>
+
+{#if viewMode === 'mesh' && enableLava && lavaBloomStrength > 0}
+  <EmissiveBloom
+    bind:this={bloomRef}
+    strength={lavaBloomStrength}
+    radius={lavaBloomRadius}
+    threshold={lavaBloomThreshold}
+  />
+{/if}
