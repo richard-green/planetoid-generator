@@ -1,4 +1,4 @@
-export const TextureSizes = [256, 512, 1024, 2048, 4096] as const
+export const TextureSizes = [256, 512, 1024, 2048, 4096, 8192] as const
 
 export type TextureSize = (typeof TextureSizes)[number]
 

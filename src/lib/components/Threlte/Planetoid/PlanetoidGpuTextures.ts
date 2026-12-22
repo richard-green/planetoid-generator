@@ -301,7 +301,7 @@ const quad = new Mesh(new PlaneGeometry(2, 2), material)
 quad.frustumCulled = false
 scene.add(quad)
 
-type TextureMode = 0 | 4 | 5 | 6 | 7 | 8
+type TextureMode = 0 | 4 | 5 | 6 | 7 | 8 | 9
 const materialsByMode = new Map<TextureMode, ShaderMaterial>([[0, material]])
 
 // Programs are compiled lazily, so unused modes (e.g. dust clouds) cost nothing.
@@ -327,11 +327,12 @@ function materialForMode(mode: TextureMode) {
  */
 export function precompilePlanetoidPrograms(
   renderer: WebGLRenderer,
-  variant: 'base' | 'clouds' | 'lava' | 'liquid'
+  variant: 'base' | 'clouds' | 'cloudVolume' | 'lava' | 'liquid'
 ) {
   const modesByVariant: Record<typeof variant, TextureMode[]> = {
     base: [0, 4],
     clouds: [5, 6],
+    cloudVolume: [9],
     lava: [7],
     liquid: [8],
   }
@@ -420,6 +421,7 @@ const TEXTURE_MODE_NAMES = {
   6: 'dustCloudNormal',
   7: 'lava',
   8: 'liquid',
+  9: 'dustCloudVolume',
 } as const
 const traceSyncPixel = new Uint8Array(4)
 // A single full-screen draw of a large texture with the detail shaders can outlast the OS GPU
@@ -904,6 +906,26 @@ export function createPlanetoidDustCloudNormalTexture(
   const texture = renderTexture(renderer, 6, width, height, noiseOffset, { ...options })
 
   texture.anisotropy = 8
+  texture.colorSpace = NoColorSpace
+
+  return texture
+}
+
+/**
+ * The volumetric clouds' weather map: cover, thickness and lumpiness in RGB, cover x opacity in
+ * alpha. It wraps east-west, because the raymarcher samples it without mipmaps across the seam.
+ */
+export function createPlanetoidDustCloudVolumeTexture(
+  renderer: WebGLRenderer,
+  noiseOffset: NoiseOffset,
+  textureHeight: number,
+  options: DustCloudNormalTextureOptions
+) {
+  const height = Math.max(2, Math.floor(textureHeight))
+  const width = height * 2
+  const texture = renderTexture(renderer, 9, width, height, noiseOffset, { ...options })
+
+  texture.wrapS = RepeatWrapping
   texture.colorSpace = NoColorSpace
 
   return texture

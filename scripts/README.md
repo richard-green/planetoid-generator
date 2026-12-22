@@ -72,7 +72,7 @@ Scene PNGs use the default front view unless you set:
 
 | Option                      | Description                                            |
 | --------------------------- | ------------------------------------------------------ |
-| `--camera-distance <n>`     | Zoom: distance from the body (`4`–`14`)                |
+| `--camera-distance <n>`     | Zoom: distance from the body's centre (`1`–`14`)       |
 | `--camera-elevation <n>`    | Degrees above (+) / below (−) the equator (`-90`–`90`) |
 | `--camera-azimuth <n>`      | Degrees around the main axis (`0` = front)             |
 | `--camera-azimuth-step <n>` | Degrees added per image, for turntables                |

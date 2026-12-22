@@ -1542,6 +1542,23 @@ export const fragmentShader = `
     }
 #endif
 
+#if MODE == 9
+    {
+      // The volumetric clouds' weather map: how much sky each deck covers, how thick it is (so
+      // how high it towers), and its lumpiness (puffs above their surroundings), with cover x
+      // opacity in alpha as the column's density.
+      float lumps;
+      vec4 cloud = dustCloudSample(uv, lumps);
+      gl_FragColor = vec4(
+        clamp(cloud.w, 0.0, 1.0),
+        clamp(cloud.y, 0.0, 1.0),
+        clamp(lumps * 0.5 + 0.5, 0.0, 1.0),
+        clamp(cloud.z, 0.0, 1.0)
+      );
+      return;
+    }
+#endif
+
 #if MODE == 7
     {
       float theta = uv.x * TAU;

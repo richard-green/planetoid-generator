@@ -16,6 +16,7 @@ export const PlanetoidPaletteNames = [
   'dune',
   'terrestrial',
   'verdant',
+  'jungle',
 ] as const
 
 export type PlanetoidPaletteName = (typeof PlanetoidPaletteNames)[number]
@@ -229,7 +230,6 @@ export const PlanetoidPalettes: Record<PlanetoidPaletteName, Palette> = {
   verdant: [
     { r: 4, g: 61, b: 0, position: 0 },
     { r: 30, g: 64, b: 2, position: 0.1 },
-    { r: 29, g: 134, b: 29, position: 0.2 },
     { r: 53, g: 94, b: 34, position: 0.3 },
     { r: 48, g: 85, b: 43, position: 0.38 },
     { r: 50, g: 103, b: 61, position: 0.44 },
@@ -237,5 +237,21 @@ export const PlanetoidPalettes: Record<PlanetoidPaletteName, Palette> = {
     { r: 100, g: 99, b: 98, position: 0.63 },
     { r: 181, g: 183, b: 179, position: 0.65 },
     { r: 244, g: 244, b: 241, position: 0.67 },
+  ],
+  // Tropical rainforest: shadowed and sunlit canopy across most of the range, swampy lowland
+  // greens, a thin strip of mud and red laterite soil, then mossy highlands and misty peaks.
+  // No snow line.
+  jungle: [
+    { r: 12, g: 34, b: 14, position: 0 },
+    { r: 22, g: 62, b: 24, position: 0.12 },
+    { r: 38, g: 92, b: 30, position: 0.25 },
+    { r: 78, g: 118, b: 38, position: 0.35 },
+    { r: 30, g: 78, b: 34, position: 0.42 },
+    { r: 44, g: 84, b: 58, position: 0.5 },
+    { r: 92, g: 86, b: 44, position: 0.56 },
+    { r: 128, g: 78, b: 46, position: 0.6 },
+    { r: 70, g: 104, b: 56, position: 0.66 },
+    { r: 118, g: 128, b: 112, position: 0.78 },
+    { r: 160, g: 158, b: 146, position: 1 },
   ],
 }

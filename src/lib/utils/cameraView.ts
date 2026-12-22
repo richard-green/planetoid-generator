@@ -11,8 +11,14 @@ export type CameraView = {
   azimuth?: number
 }
 
+/**
+ * Camera limits for every body scene (planetoid, gas giant, star, asteroid) and the CLI. Distance
+ * is from the orbit target, the body's centre, so below a body's surface radius (about 2 to 2.6)
+ * the camera is inside it. mapDistance is the zoom range of the flat texture-map views.
+ */
 export const CameraViewLimits = {
-  distance: { min: 4, max: 14 },
+  distance: { min: 2.6, max: 14 },
+  mapDistance: { min: 0.5, max: 8 },
   elevation: { min: -90, max: 90 },
 } as const
 

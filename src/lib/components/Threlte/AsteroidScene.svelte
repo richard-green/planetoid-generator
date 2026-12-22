@@ -13,7 +13,12 @@
   } from 'three'
   import type { OrbitControls as OrbitControlsImpl } from 'three/examples/jsm/controls/OrbitControls.js'
   import { onDestroy } from 'svelte'
-  import { applyCameraView, readCameraView, type CameraView } from '../../utils/cameraView'
+  import {
+    applyCameraView,
+    CameraViewLimits,
+    readCameraView,
+    type CameraView,
+  } from '../../utils/cameraView'
   import { downloadScenePng as downloadScenePngFile } from '../../utils/downloadScenePng'
   import { createRandom } from '../../utils/math'
   import Asteroid from './Asteroid/Asteroid.svelte'
@@ -277,10 +282,12 @@
 <T.PerspectiveCamera makeDefault position={[0, 0, 6.2]}>
   <OrbitControls
     bind:ref={controlsRef}
+    enableRotate={true}
     enableZoom={true}
     enablePan={false}
-    minDistance={4}
-    maxDistance={14}
+    zoomToCursor={false}
+    minDistance={CameraViewLimits.distance.min}
+    maxDistance={CameraViewLimits.distance.max}
     zoomSpeed={1.2}
     enableDamping={true}
     dampingFactor={0.2}

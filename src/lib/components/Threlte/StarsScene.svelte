@@ -4,7 +4,12 @@
   import { MOUSE } from 'three'
   import type { OrbitControls as OrbitControlsImpl } from 'three/examples/jsm/controls/OrbitControls.js'
   import { downloadScenePng as downloadScenePngFile } from '../../utils/downloadScenePng'
-  import { applyCameraView, readCameraView, type CameraView } from '../../utils/cameraView'
+  import {
+    applyCameraView,
+    CameraViewLimits,
+    readCameraView,
+    type CameraView,
+  } from '../../utils/cameraView'
   import Star from './Star/Star.svelte'
   import { DefaultValues, type StarPaletteName, type StarSettings } from './Star/StarSettings'
   import type { TextureSize } from '../../types/textureSize'
@@ -173,8 +178,8 @@
     enableZoom={true}
     enablePan={false}
     zoomToCursor={false}
-    minDistance={4}
-    maxDistance={14}
+    minDistance={CameraViewLimits.distance.min}
+    maxDistance={CameraViewLimits.distance.max}
     zoomSpeed={1.2}
     enableDamping={true}
     dampingFactor={0.2}
