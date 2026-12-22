@@ -209,6 +209,11 @@
     sceneViewMode = 'mesh'
   }
 
+  // The volumetric clouds' settings sit below their toggle and are disabled while it is off.
+  function isCloudVolumeControl(control: PlanetoidRangeKey) {
+    return control.startsWith('dustCloudVolume')
+  }
+
   function numberControlValue(control: PlanetoidRangeKey): number {
     if (control in SceneSchema) {
       return sceneSettings[control as keyof SceneSettings]
@@ -726,6 +731,11 @@
               dustCloudStormSize={planetoid.dustCloudStormSize}
               dustCloudWispiness={planetoid.dustCloudWispiness}
               dustCloudNormalStrength={planetoid.dustCloudNormalStrength}
+              dustCloudVolumetric={planetoid.dustCloudVolumetric}
+              dustCloudVolumeDepth={planetoid.dustCloudVolumeDepth}
+              dustCloudVolumeDensity={planetoid.dustCloudVolumeDensity}
+              dustCloudVolumeEffort={planetoid.dustCloudVolumeEffort}
+              dustCloudVolumeExportEffort={planetoid.dustCloudVolumeExportEffort}
               enableSurfaceDetail={planetoid.enableSurfaceDetail}
               surfaceDetailWeights={planetoid.surfaceDetailWeights}
               surfaceDetailSizes={planetoid.surfaceDetailSizes}
@@ -1116,8 +1126,19 @@
                   </label>
                 {/each}
               </div>
-              {#each controls.dustClouds as control (control)}
+              {#each controls.dustClouds.filter((control) => !isCloudVolumeControl(control)) as control (control)}
                 {@render numberInput(control)}
+              {/each}
+              <label class="toggle-row">
+                <span>{schema.dustCloudVolumetric.label}</span>
+                <input
+                  id={controlId('dustCloudVolumetric')}
+                  type="checkbox"
+                  bind:checked={planetoid.dustCloudVolumetric}
+                />
+              </label>
+              {#each controls.dustClouds.filter(isCloudVolumeControl) as control (control)}
+                {@render numberInput(control, !planetoid.dustCloudVolumetric)}
               {/each}
             </div>
           </div>

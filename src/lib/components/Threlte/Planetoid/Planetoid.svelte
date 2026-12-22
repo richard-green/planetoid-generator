@@ -6,6 +6,7 @@
     Mesh,
     MeshBasicMaterial,
     MeshStandardMaterial,
+    RepeatWrapping,
     SphereGeometry,
     Uniform,
     Vector2,
@@ -28,6 +29,7 @@
     createPlanetoidColorTexture,
     createPlanetoidDustCloudNormalTexture,
     createPlanetoidDustCloudTexture,
+    createPlanetoidDustCloudVolumeTexture,
     createPlanetoidLavaTexture,
     createPlanetoidLiquidTexture,
     createPlanetoidNormalTexture,
@@ -44,6 +46,15 @@
   import { IceCapPalettes } from './IceCapPalettes'
   import { LiquidPalettes } from './LiquidPalettes'
   import { configureLiquidSurfaceSampling, configureNightSideLighting } from './PlanetoidShaders'
+  import {
+    cloudVolumeQuality,
+    cloudVolumeTop,
+    createCloudVolumeMaterial,
+    setCloudVolumeAtmosphere,
+    setCloudVolumeQuality,
+    setCloudVolumeShape,
+    updateCloudVolumeFrame,
+  } from './PlanetoidCloudVolume'
   import { AtmospherePalettes } from '../Atmosphere/AtmospherePalettes'
   import PlanetoidAtmosphere from '../Atmosphere/Atmosphere.svelte'
 
@@ -89,6 +100,11 @@
     dustCloudStormSize,
     dustCloudWispiness,
     dustCloudNormalStrength,
+    dustCloudVolumetric,
+    dustCloudVolumeDepth,
+    dustCloudVolumeDensity,
+    dustCloudVolumeEffort,
+    dustCloudVolumeExportEffort,
     enableSurfaceDetail,
     surfaceDetailWeights,
     surfaceDetailSizes,
@@ -173,6 +189,12 @@
   let dustCloudNormalTexture = $state<
     ReturnType<typeof createPlanetoidDustCloudNormalTexture> | undefined
   >(undefined)
+  let dustCloudVolumeTexture = $state<
+    ReturnType<typeof createPlanetoidDustCloudVolumeTexture> | undefined
+  >(undefined)
+  const cloudVolumeMaterial = createCloudVolumeMaterial()
+  // Exports raise the volume's effort for the frames they render; see setCloudExportQuality.
+  let cloudVolumeExporting = false
   let surfaceNormalTexture = $state<ReturnType<typeof createPlanetoidNormalTexture> | undefined>(
     undefined
   )
@@ -273,6 +295,7 @@
   // would block the page inside the first render for the whole compile.
   let baseProgramsReady = $state(false)
   let cloudProgramsReady = $state(false)
+  let cloudVolumeProgramsReady = $state(false)
   let lavaProgramsReady = $state(false)
   let liquidProgramsReady = $state(false)
 
@@ -397,7 +420,9 @@
     const offset = massCentre.length()
     return Math.max(
       maxRadius,
-      showDustClouds ? dustCloudRadius + offset : 0,
+      showDustClouds
+        ? dustCloudRadius * (showCloudVolume ? cloudVolumeTop(dustCloudVolumeDepth) : 1) + offset
+        : 0,
       showAtmosphere ? meanRadius + atmosphereThickness * 2 : 0
     )
   }
@@ -905,6 +930,91 @@
     }
   })
 
+  const showCloudVolume = $derived(showDustClouds && dustCloudVolumetric)
+
+  $effect(() => {
+    if (!renderer || !showCloudVolume) return
+    let cancelled = false
+    void precompilePlanetoidPrograms(renderer, 'cloudVolume').then(() => {
+      if (!cancelled) cloudVolumeProgramsReady = true
+    })
+    return () => {
+      cancelled = true
+    }
+  })
+
+  // The volume's weather map, baked at the colour map's size so the two line up texel for texel.
+  $effect(() => {
+    if (!renderer || !showCloudVolume || !cloudVolumeProgramsReady) {
+      dustCloudVolumeTexture = undefined
+      return
+    }
+
+    const volumeTexture = traceSpan('effect:dustCloudVolumeTexture', () =>
+      createPlanetoidDustCloudVolumeTexture(
+        renderer,
+        shapeParameters.noiseOffset,
+        colorTextureSize,
+        {
+          ...cloudShape,
+          swirliness,
+        }
+      )
+    )
+    dustCloudVolumeTexture = volumeTexture
+
+    return () => {
+      if (dustCloudVolumeTexture === volumeTexture) {
+        dustCloudVolumeTexture = undefined
+      }
+      disposeGeneratedTexture(volumeTexture)
+    }
+  })
+
+  $effect(() => {
+    const uniforms = cloudVolumeMaterial.uniforms
+    uniforms.uCloudData.value = dustCloudVolumeTexture ?? null
+    if (dustCloudTexture) {
+      // The raymarcher samples without mipmaps, so the map must wrap across the east-west seam.
+      dustCloudTexture.wrapS = RepeatWrapping
+      dustCloudTexture.needsUpdate = true
+    }
+    uniforms.uCloudColor.value = dustCloudTexture ?? null
+    setCloudVolumeShape(cloudVolumeMaterial, {
+      cloudRadius: dustCloudRadius,
+      planetRadius: meanRadius,
+      depth: dustCloudVolumeDepth,
+      density: dustCloudVolumeDensity,
+      frequency: dustCloudFrequency,
+    })
+    // The atmosphere tints the sunlight on the clouds near the terminator. Its default intensity
+    // gives the full tint; fainter atmospheres tint less.
+    setCloudVolumeAtmosphere(
+      cloudVolumeMaterial,
+      showAtmosphere
+        ? {
+            palette: trackPalette(AtmospherePalettes[atmospherePalette]),
+            terminatorWrap: atmosphereTerminatorWrap,
+            tint: atmosphereIntensity / DefaultValues.atmosphereIntensity,
+          }
+        : undefined
+    )
+    if (!cloudVolumeExporting) {
+      setCloudVolumeQuality(cloudVolumeMaterial, cloudVolumeQuality(dustCloudVolumeEffort))
+    }
+    invalidate()
+  })
+
+  /**
+   * Switches the volumetric clouds to the export effort (true) or back to the preview effort
+   * (false). Exports render synchronously between the two calls.
+   */
+  export function setCloudExportQuality(exporting: boolean) {
+    cloudVolumeExporting = exporting
+    const effort = exporting ? dustCloudVolumeExportEffort : dustCloudVolumeEffort
+    setCloudVolumeQuality(cloudVolumeMaterial, cloudVolumeQuality(effort))
+  }
+
   $effect(() => {
     if (!mapPreviewMaterial) return
 
@@ -1078,6 +1188,7 @@
   onDestroy(() => {
     geometry.dispose()
     dustCloudGeometry.dispose()
+    cloudVolumeMaterial.dispose()
   })
 
   const traceFrame = createFrameMonitor('planetoid')
@@ -1111,7 +1222,21 @@
         created.onBeforeCompile = configureSurfaceMaterial
       }}
     />
-    {#if showDustClouds && dustCloudTexture}
+    {#if showCloudVolume && dustCloudTexture && dustCloudVolumeTexture}
+      <!-- The vertex shader grows the shell to the volume's top, past the geometry's bounds. -->
+      <T.Mesh
+        bind:ref={dustCloudMesh}
+        geometry={dustCloudGeometry}
+        material={cloudVolumeMaterial}
+        scale={[dustCloudRadius, dustCloudRadius, dustCloudRadius]}
+        renderOrder={1}
+        frustumCulled={false}
+        oncreate={(created) => {
+          created.onBeforeRender = (_renderer, scene, camera) =>
+            updateCloudVolumeFrame(cloudVolumeMaterial, created, scene, camera)
+        }}
+      />
+    {:else if showDustClouds && dustCloudTexture}
       <T.Mesh
         bind:ref={dustCloudMesh}
         geometry={dustCloudGeometry}

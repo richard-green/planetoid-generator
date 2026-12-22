@@ -10,8 +10,6 @@ export const causticTempestPreset: GasGiantPreset = {
     surfaceTint: '#c9f52b',
     colorScale: 2,
     tintShadowFloor: 0.18,
-    normalTextureSize: 4096,
-    colorTextureSize: 4096,
     normalStrength: 0.58,
     roughness: 0.8,
     metalness: 0.04,

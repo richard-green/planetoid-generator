@@ -13,19 +13,20 @@ export const LiquidPaletteLabels: Record<LiquidPaletteName, string> = {
 
 // Position 0 is the shallows at the shore, 1 the deepest water.
 export const LiquidPalettes: Record<LiquidPaletteName, Palette> = {
+  // The tropical palette's shape in steel blue: a narrow grey-blue shelf, then a long cool deep.
   water: [
-    { r: 92, g: 168, b: 176, position: 0 },
-    { r: 32, g: 104, b: 142, position: 0.35 },
-    { r: 13, g: 48, b: 92, position: 0.7 },
-    { r: 6, g: 20, b: 48, position: 1 },
+    { r: 98, g: 140, b: 166, position: 0 },
+    { r: 66, g: 112, b: 146, position: 0.02 },
+    { r: 42, g: 80, b: 120, position: 0.05 },
+    { r: 25, g: 50, b: 84, position: 0.4 },
+    { r: 14, g: 30, b: 56, position: 1 },
   ],
   // Clear water over pale sand: a soft aqua shelf that shades through teal into a muted deep blue.
   tropical: [
-    { r: 120, g: 178, b: 170, position: 0 },
-    { r: 78, g: 158, b: 162, position: 0.2 },
-    { r: 44, g: 126, b: 150, position: 0.4 },
-    { r: 26, g: 88, b: 128, position: 0.6 },
-    { r: 16, g: 54, b: 92, position: 0.8 },
+    { r: 78, g: 158, b: 162, position: 0 },
+    { r: 44, g: 126, b: 150, position: 0.02 },
+    { r: 26, g: 88, b: 128, position: 0.05 },
+    { r: 16, g: 54, b: 92, position: 0.4 },
     { r: 10, g: 34, b: 64, position: 1 },
   ],
   ammonia: [

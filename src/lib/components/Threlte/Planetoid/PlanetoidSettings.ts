@@ -166,6 +166,11 @@ export type PlanetoidSettings = {
   dustCloudStormSize: number
   dustCloudWispiness: number
   dustCloudNormalStrength: number
+  dustCloudVolumetric: boolean
+  dustCloudVolumeDepth: number
+  dustCloudVolumeDensity: number
+  dustCloudVolumeEffort: number
+  dustCloudVolumeExportEffort: number
   surfaceDetailWeights: SurfaceDetailWeights
   surfaceDetailSizes: SurfaceDetailSizes
   surfaceDetailScale: number
@@ -318,6 +323,11 @@ export const DefaultValues: PlanetoidSettings = {
   dustCloudStormSize: 1,
   dustCloudWispiness: 0,
   dustCloudNormalStrength: 1.2,
+  dustCloudVolumetric: false,
+  dustCloudVolumeDepth: 0.08,
+  dustCloudVolumeDensity: 1,
+  dustCloudVolumeEffort: 1,
+  dustCloudVolumeExportEffort: 3,
   surfaceDetailWeights: {
     rugged: 0.6,
     strata: 0.2,
@@ -1145,6 +1155,48 @@ export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSe
     min: 0,
     max: 3,
     step: 0.05,
+  },
+  dustCloudVolumetric: {
+    kind: 'boolean',
+    label: 'Volumetric clouds (experimental)',
+    cliFlag: '--dust-cloud-volumetric',
+    section: 'dustClouds',
+  },
+  dustCloudVolumeDepth: {
+    kind: 'number',
+    label: 'Volume depth',
+    cliFlag: '--dust-cloud-volume-depth',
+    section: 'dustClouds',
+    min: 0.01,
+    max: 0.3,
+    step: 0.01,
+  },
+  dustCloudVolumeDensity: {
+    kind: 'number',
+    label: 'Volume density',
+    cliFlag: '--dust-cloud-volume-density',
+    section: 'dustClouds',
+    min: 0.1,
+    max: 4,
+    step: 0.05,
+  },
+  dustCloudVolumeEffort: {
+    kind: 'number',
+    label: 'Volume effort (preview)',
+    cliFlag: '--dust-cloud-volume-effort',
+    section: 'dustClouds',
+    min: 0.25,
+    max: 4,
+    step: 0.25,
+  },
+  dustCloudVolumeExportEffort: {
+    kind: 'number',
+    label: 'Volume effort (export)',
+    cliFlag: '--dust-cloud-volume-export-effort',
+    section: 'dustClouds',
+    min: 0.25,
+    max: 4,
+    step: 0.25,
   },
   enableAtmosphere: {
     kind: 'boolean',

@@ -1,3 +1,5 @@
+import { atmospherePaletteGlsl } from './atmospherePalette'
+
 export const vertexShader = `
   varying vec3 vWorldPosition;
   varying vec3 vCentre;
@@ -28,32 +30,7 @@ export const fragmentShader = `
   uniform vec3 uPalette[8];
   uniform float uPalettePositions[8];
 
-  vec3 paletteColor(float amount) {
-    int size = max(2, min(uPaletteSize, 8));
-    float position = clamp(amount, 0.0, 1.0);
-    vec3 first = uPalette[0];
-    vec3 second = uPalette[1];
-    float startPosition = uPalettePositions[0];
-    float endPosition = uPalettePositions[1];
-
-    for (int i = 0; i < 7; i++) {
-      if (i >= size - 1) break;
-      float nextPosition = uPalettePositions[i + 1];
-      if (position < nextPosition) break;
-      first = uPalette[i + 1];
-      startPosition = nextPosition;
-      int nextIndex = min(i + 2, size - 1);
-      second = uPalette[nextIndex];
-      endPosition = uPalettePositions[nextIndex];
-      if (i == size - 2) {
-        second = first;
-        endPosition = startPosition;
-      }
-    }
-
-    float localAmount = clamp((position - startPosition) / max(0.0001, endPosition - startPosition), 0.0, 1.0);
-    return mix(first, second, localAmount);
-  }
+  ${atmospherePaletteGlsl}
 
   vec2 raySphere(vec3 origin, vec3 direction, vec3 centre, float radius) {
     vec3 offset = origin - centre;
@@ -102,8 +79,8 @@ export const fragmentShader = `
       float density = exp(-altitude * uDropoff) * (1.0 - altitude);
       float sunAngle = dot(samplePoint / sampleRadius, sun);
       float lit = smoothstep(-wrap, wrap, sunAngle);
-      float hue = smoothstep(-wrap, 1.0, sunAngle);
-      scattered += paletteColor(hue) * density * lit * stepLength;
+      float hue = atmospherePaletteAmount(sunAngle, uTerminatorWrap);
+      scattered += atmospherePaletteColor(hue, uPaletteSize, uPalette, uPalettePositions) * density * lit * stepLength;
     }
 
     scattered /= shellDepth;

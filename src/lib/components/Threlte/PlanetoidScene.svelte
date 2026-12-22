@@ -5,7 +5,12 @@
   import type { OrbitControls as OrbitControlsImpl } from 'three/examples/jsm/controls/OrbitControls.js'
   import { onDestroy } from 'svelte'
   import { downloadScenePng as downloadScenePngFile } from '../../utils/downloadScenePng'
-  import { applyCameraView, readCameraView, type CameraView } from '../../utils/cameraView'
+  import {
+    applyCameraView,
+    CameraViewLimits,
+    readCameraView,
+    type CameraView,
+  } from '../../utils/cameraView'
   import Planetoid from './Planetoid/Planetoid.svelte'
   import EmissiveBloom from './Bloom/EmissiveBloom.svelte'
   import { DefaultValues, type PlanetoidViewMode } from './Planetoid/PlanetoidSettings'
@@ -59,6 +64,11 @@
     dustCloudStormSize?: number
     dustCloudWispiness?: number
     dustCloudNormalStrength?: number
+    dustCloudVolumetric?: boolean
+    dustCloudVolumeDepth?: number
+    dustCloudVolumeDensity?: number
+    dustCloudVolumeEffort?: number
+    dustCloudVolumeExportEffort?: number
     enableSurfaceDetail?: boolean
     surfaceDetailWeights?: SurfaceDetailWeights
     surfaceDetailSizes?: SurfaceDetailSizes
@@ -175,6 +185,11 @@
     dustCloudStormSize = DefaultValues.dustCloudStormSize,
     dustCloudWispiness = DefaultValues.dustCloudWispiness,
     dustCloudNormalStrength = DefaultValues.dustCloudNormalStrength,
+    dustCloudVolumetric = DefaultValues.dustCloudVolumetric,
+    dustCloudVolumeDepth = DefaultValues.dustCloudVolumeDepth,
+    dustCloudVolumeDensity = DefaultValues.dustCloudVolumeDensity,
+    dustCloudVolumeEffort = DefaultValues.dustCloudVolumeEffort,
+    dustCloudVolumeExportEffort = DefaultValues.dustCloudVolumeExportEffort,
     enableSurfaceDetail = DefaultValues.enableSurfaceDetail,
     surfaceDetailWeights = DefaultValues.surfaceDetailWeights,
     surfaceDetailSizes = DefaultValues.surfaceDetailSizes,
@@ -291,6 +306,11 @@
     dustCloudStormSize,
     dustCloudWispiness,
     dustCloudNormalStrength,
+    dustCloudVolumetric,
+    dustCloudVolumeDepth,
+    dustCloudVolumeDensity,
+    dustCloudVolumeEffort,
+    dustCloudVolumeExportEffort,
     enableSurfaceDetail,
     surfaceDetailWeights,
     surfaceDetailSizes,
@@ -374,6 +394,7 @@
     downloadDustCloudNormalMapPng: (fileName?: string) => Promise<boolean>
     framingRadius: () => number
     spinClouds: (radians: number) => void
+    setCloudExportQuality: (exporting: boolean) => void
   }
 
   type ViewCameraState = {
@@ -488,8 +509,12 @@
     controlsRef.enableRotate = isMeshMode
     controlsRef.enablePan = !isMeshMode
     controlsRef.screenSpacePanning = true
-    controlsRef.minDistance = isMeshMode ? 4 : 0.5
-    controlsRef.maxDistance = isMeshMode ? 14 : 8
+    controlsRef.minDistance = isMeshMode
+      ? CameraViewLimits.distance.min
+      : CameraViewLimits.mapDistance.min
+    controlsRef.maxDistance = isMeshMode
+      ? CameraViewLimits.distance.max
+      : CameraViewLimits.mapDistance.max
     controlsRef.zoomToCursor = !isMeshMode
     controlsRef.mouseButtons.LEFT = isMeshMode ? MOUSE.ROTATE : MOUSE.PAN
     controlsRef.mouseButtons.RIGHT = isMeshMode ? MOUSE.ROTATE : MOUSE.PAN
@@ -517,11 +542,17 @@
     { exportSize, fitToFrame }: ExportSettings = DefaultExportValues
   ) {
     const radius = planetoidRef?.framingRadius() ?? 0
-    return downloadScenePngFile(renderer, scene, $camera, fileName, {
-      size: exportSize,
-      framing: fitToFrame && radius > 0 ? { radius, target: controlsRef?.target } : undefined,
-      afterRender: () => bloomRef?.render(),
-    })
+    // Volumetric clouds render the export at their export effort; the preview's resumes after.
+    planetoidRef?.setCloudExportQuality(true)
+    try {
+      return downloadScenePngFile(renderer, scene, $camera, fileName, {
+        size: exportSize,
+        framing: fitToFrame && radius > 0 ? { radius, target: controlsRef?.target } : undefined,
+        afterRender: () => bloomRef?.render(),
+      })
+    } finally {
+      planetoidRef?.setCloudExportQuality(false)
+    }
   }
 
   export function setCameraView(view: CameraView) {
@@ -535,20 +566,21 @@
   }
 </script>
 
-<T.PerspectiveCamera makeDefault position={[0, 0, 7]}>
+<T.PerspectiveCamera makeDefault position={[0, 0, 6]}>
   <OrbitControls
     bind:ref={controlsRef}
     enableRotate={viewMode === 'mesh'}
     enableZoom={true}
     enablePan={viewMode !== 'mesh'}
     zoomToCursor={false}
-    minDistance={4}
-    maxDistance={14}
+    minDistance={CameraViewLimits.distance.min}
+    maxDistance={CameraViewLimits.distance.max}
     zoomSpeed={1.2}
     enableDamping={true}
     dampingFactor={0.2}
   />
 </T.PerspectiveCamera>
+
 <T.AmbientLight intensity={0.05} />
 <T.DirectionalLight position={lightPosition} intensity={6} />
 

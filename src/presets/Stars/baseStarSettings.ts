@@ -30,5 +30,4 @@ export const BaseStarSettings: StarSettings = {
   sunspotNeighbours: 5,
   penumbraScale: 1.2,
   sunspotDarkness: 0.5,
-  colorTextureSize: 2048,
 }

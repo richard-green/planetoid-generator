@@ -13,8 +13,12 @@
     type Object3D,
   } from 'three'
   import { onDestroy } from 'svelte'
-  import { getPalettePosition, type Palette } from '../../../types/palette'
+  import type { Palette } from '../../../types/palette'
   import { trackPalette } from '../../../types/paletteState.svelte'
+  import {
+    atmospherePaletteUniformValues,
+    MAX_ATMOSPHERE_PALETTE_SIZE as MAX_PALETTE_SIZE,
+  } from './atmospherePalette'
 
   type Props = {
     planetRadius: number
@@ -26,8 +30,6 @@
   }
 
   let { planetRadius, thickness, dropoff, intensity, terminatorWrap, palette }: Props = $props()
-
-  const MAX_PALETTE_SIZE = 8
 
   const { invalidate } = useThrelte()
   const geometry = new SphereGeometry(1, 128, 96)
@@ -47,16 +49,10 @@
   const atmosphereRadius = $derived(planetRadius + thickness * 2)
 
   $effect(() => {
-    const colors = trackPalette(palette)
-    const fallback = colors.at(-1) ?? { r: 255, g: 255, b: 255 }
-    uniforms.uPalette.value = Array.from({ length: MAX_PALETTE_SIZE }, (_, index) => {
-      const color = colors[index] ?? fallback
-      return new Vector3(color.r / 255, color.g / 255, color.b / 255)
-    })
-    uniforms.uPalettePositions.value = Array.from({ length: MAX_PALETTE_SIZE }, (_, index) =>
-      getPalettePosition(colors, Math.min(index, colors.length - 1))
-    )
-    uniforms.uPaletteSize.value = Math.min(colors.length, MAX_PALETTE_SIZE)
+    const paletteValues = atmospherePaletteUniformValues(trackPalette(palette))
+    uniforms.uPalette.value = paletteValues.colors
+    uniforms.uPalettePositions.value = paletteValues.positions
+    uniforms.uPaletteSize.value = paletteValues.size
     uniforms.uRadiusRatio.value = planetRadius / atmosphereRadius
     uniforms.uDropoff.value = dropoff
     uniforms.uIntensity.value = intensity
