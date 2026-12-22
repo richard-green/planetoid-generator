@@ -1,10 +1,11 @@
 import type { Palette } from '../../../types/palette'
 
-export const LiquidPaletteNames = ['water', 'ammonia', 'acid', 'methane'] as const
+export const LiquidPaletteNames = ['water', 'tropical', 'ammonia', 'acid', 'methane'] as const
 export type LiquidPaletteName = (typeof LiquidPaletteNames)[number]
 
 export const LiquidPaletteLabels: Record<LiquidPaletteName, string> = {
   water: 'Water',
+  tropical: 'Tropical',
   ammonia: 'Ammonia',
   acid: 'Acid',
   methane: 'Methane',
@@ -17,6 +18,44 @@ export const LiquidPalettes: Record<LiquidPaletteName, Palette> = {
     { r: 32, g: 104, b: 142, position: 0.35 },
     { r: 13, g: 48, b: 92, position: 0.7 },
     { r: 6, g: 20, b: 48, position: 1 },
+  ],
+  tropical: [
+    {
+      r: 182,
+      g: 234,
+      b: 216,
+      position: 0.13,
+    },
+    {
+      r: 84,
+      g: 210,
+      b: 204,
+      position: 0.27,
+    },
+    {
+      r: 26,
+      g: 164,
+      b: 188,
+      position: 0.4,
+    },
+    {
+      r: 14,
+      g: 98,
+      b: 156,
+      position: 0.57,
+    },
+    {
+      r: 8,
+      g: 44,
+      b: 98,
+      position: 0.7,
+    },
+    {
+      r: 5,
+      g: 22,
+      b: 58,
+      position: 0.88,
+    },
   ],
   ammonia: [
     { r: 196, g: 226, b: 214, position: 0 },

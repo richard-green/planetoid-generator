@@ -1668,10 +1668,24 @@ export const fragmentShader = `
       // Ground just above the waterline is darker where it is wet.
       float wet = smoothstep(-0.05, 0.0, depth) * (1.0 - liquid);
       finalColor *= 1.0 - wet * uLiquidShore * 0.55;
-      float deepness = 1.0 - exp(-max(depth, 0.0) * uLiquidDepthFalloff * 3.0);
+      // The colour follows the basin's broad shape, leaving out the bumps' finer octaves, so the
+      // shallows spread as a wide shelf rather than a thin ring around every small rise. A ramp
+      // from the waterline caps it, so the shore always starts at the shallowest colour.
+      vec3 bumpPos = remappedPos * 8.7 + seed * 1.03 + vec3(1.1, 2.3, 3.7);
+      float coarseBump = layeredNoise(bumpPos, 2, 0.5, 2.0);
+      float shelfDepth = depth + (liquidBumpBase - coarseBump) * 0.4;
+      shelfDepth = min(max(shelfDepth, 0.0), max(depth, 0.0) * 6.0);
+      // The shelf's reach wanders along the coast, like reefs and sandbars.
+      float reach = 1.0 + perlin3(spherePos * 11.0 + seed * 0.83 + vec3(23.9, 7.1, 61.3)) * 0.6;
+      float shade = shelfDepth * uLiquidDepthFalloff * 4.6 / max(reach, 0.3);
+      // Gaussian falloff: the shelf keeps its pale colour, then shades steadily into the deep.
+      float deepness = 1.0 - exp(-shade * shade);
       vec3 liquidColor =
         samplePalette(deepness, uLiquidPaletteSize, uLiquidPalette, uLiquidPalettePositions) *
         uLiquidColor;
+      // Sediment mottles the shallows and fades out over deep water.
+      float sediment = perlin3(spherePos * 46.0 + seed * 0.37 + vec3(5.3, 71.7, 13.9));
+      liquidColor *= 1.0 + sediment * 0.18 * (1.0 - deepness);
       // The shallows let a little of the lake bed show through.
       liquidColor = mix(finalColor * liquidColor * 2.0, liquidColor, mix(0.55, 1.0, deepness));
       finalColor = mix(finalColor, liquidColor, liquid);
