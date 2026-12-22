@@ -132,6 +132,7 @@ export type PlanetoidSettings = {
   liquidDepthFalloff: number
   liquidRoughness: number
   liquidShore: number
+  liquidSaturation: number
   iceCapCoverage: number
   iceCapEdgeNoise: number
   snowExtent: number
@@ -237,6 +238,7 @@ export const PlanetoidSections = [
   'ridges',
   'rifts',
   'geometry',
+  'export',
 ] as const
 export type PlanetoidSection = (typeof PlanetoidSections)[number]
 
@@ -276,6 +278,7 @@ export const DefaultValues: PlanetoidSettings = {
   liquidDepthFalloff: 1,
   liquidRoughness: 0.12,
   liquidShore: 0.5,
+  liquidSaturation: 1,
   iceCapCoverage: 0.18,
   iceCapEdgeNoise: 0.5,
   snowExtent: 0,
@@ -1009,6 +1012,15 @@ export const PlanetoidSchema: SettingsSchema<PlanetoidConfiguration, PlanetoidSe
     max: 1,
     step: 0.01,
   },
+  liquidSaturation: {
+    kind: 'number',
+    label: 'Saturation',
+    cliFlag: '--liquid-saturation',
+    section: 'liquid',
+    min: 0,
+    max: 2,
+    step: 0.05,
+  },
   enableDustClouds: {
     kind: 'boolean',
     label: 'Dust clouds',
@@ -1474,6 +1486,8 @@ export function sanitizePlanetoidSettings(input: unknown): PlanetoidSettings {
     axialTilt: _axialTilt,
     sunElevation: _sunElevation,
     sunAscension: _sunAscension,
+    exportSize: _exportSize,
+    fitToFrame: _fitToFrame,
     ...settings
   } = sanitizeWithSchema(PlanetoidSchema, DefaultConfiguration, migratedRaw)
   return settings
@@ -1517,7 +1531,7 @@ export function buildPlanetoidCliCommand(
     ['seed']
   )
   if (exportTextures) args.push('--export-textures')
-  else if (camera) args.push(...cameraViewCliArgs(camera))
+  else if (camera) args.push(...cameraViewCliArgs(camera, sceneSettings.fitToFrame))
   args.push(PlanetoidSchema.seed.cliFlag, '1', '--step', '1', '--count', '1')
 
   return `npm run auto-generate-planetoids -- ${args.join(' ')}`

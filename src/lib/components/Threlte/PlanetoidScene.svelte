@@ -20,7 +20,7 @@
   import type { TextureSize } from '../../types/textureSize'
   import type { IceCapPaletteName } from './Planetoid/IceCapPalettes'
   import type { LiquidPaletteName } from './Planetoid/LiquidPalettes'
-  import { DefaultSceneValues } from './SceneSettings'
+  import { DefaultExportValues, DefaultSceneValues, type ExportSettings } from './SceneSettings'
   import { sunPosition } from './SceneSettings'
 
   type Props = {
@@ -90,6 +90,7 @@
     liquidDepthFalloff?: number
     liquidRoughness?: number
     liquidShore?: number
+    liquidSaturation?: number
     atmospherePalette?: AtmospherePaletteName
     enableAtmosphere?: boolean
     atmosphereIntensity?: number
@@ -205,6 +206,7 @@
     liquidDepthFalloff = DefaultValues.liquidDepthFalloff,
     liquidRoughness = DefaultValues.liquidRoughness,
     liquidShore = DefaultValues.liquidShore,
+    liquidSaturation = DefaultValues.liquidSaturation,
     atmospherePalette = DefaultValues.atmospherePalette,
     enableAtmosphere = DefaultValues.enableAtmosphere,
     atmosphereIntensity = DefaultValues.atmosphereIntensity,
@@ -320,6 +322,7 @@
     liquidDepthFalloff,
     liquidRoughness,
     liquidShore,
+    liquidSaturation,
     atmospherePalette,
     enableAtmosphere,
     atmosphereIntensity,
@@ -369,6 +372,8 @@
     downloadNormalMapPng: (fileName?: string) => Promise<boolean>
     downloadDustCloudTexturePng: (fileName?: string) => Promise<boolean>
     downloadDustCloudNormalMapPng: (fileName?: string) => Promise<boolean>
+    framingRadius: () => number
+    spinClouds: (radians: number) => void
   }
 
   type ViewCameraState = {
@@ -398,6 +403,11 @@
   const tiltRadians = $derived(viewMode === 'mesh' ? (axialTilt * Math.PI) / 180 : 0)
   const lightPosition = $derived(sunPosition(sunElevation, sunAscension))
 
+  // Radians per second.
+  const AUTO_ROTATE_SPEED = 0.18
+  // The cloud layer's extra spin, as a share of the planet's rate.
+  const CLOUD_EXTRA_SPIN = 0.2
+
   $effect(() => {
     if (viewMode !== 'mesh' || !autoRotate) return
     let previousTime = performance.now()
@@ -405,7 +415,9 @@
     function rotate(time: number) {
       const delta = Math.min((time - previousTime) / 1000, 0.1)
       previousTime = time
-      if (planetarySystem) planetarySystem.rotation.y += delta * 0.18
+      if (planetarySystem) planetarySystem.rotation.y += delta * AUTO_ROTATE_SPEED
+      // The clouds turn with the planet plus a little more, so the weather drifts.
+      planetoidRef?.spinClouds(delta * AUTO_ROTATE_SPEED * CLOUD_EXTRA_SPIN)
       invalidate()
       frame = requestAnimationFrame(rotate)
     }
@@ -500,10 +512,16 @@
     return (await planetoidRef?.downloadDustCloudNormalMapPng(fileName)) ?? false
   }
 
-  export function downloadScenePng(fileName = 'planetoid-render.png') {
-    return downloadScenePngFile(renderer, scene, $camera, fileName, 1200, 1, false, () =>
-      bloomRef?.render()
-    )
+  export function downloadScenePng(
+    fileName = 'planetoid-render.png',
+    { exportSize, fitToFrame }: ExportSettings = DefaultExportValues
+  ) {
+    const radius = planetoidRef?.framingRadius() ?? 0
+    return downloadScenePngFile(renderer, scene, $camera, fileName, {
+      size: exportSize,
+      framing: fitToFrame && radius > 0 ? { radius, target: controlsRef?.target } : undefined,
+      afterRender: () => bloomRef?.render(),
+    })
   }
 
   export function setCameraView(view: CameraView) {

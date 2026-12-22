@@ -115,7 +115,7 @@
   type PlanetoidSceneExports = {
     setCameraView: (view: CameraView) => void
     getCameraView: () => CameraView | undefined
-    downloadScenePng: (fileName?: string) => boolean
+    downloadScenePng: (fileName?: string, exportSettings?: SceneSettings) => boolean
     downloadTextureMapPng: (fileName?: string) => Promise<boolean>
     downloadNormalMapPng: (fileName?: string) => Promise<boolean>
     downloadDustCloudTexturePng: (fileName?: string) => Promise<boolean>
@@ -615,7 +615,7 @@
     isSaving = true
     try {
       const fileName = `generated-planetoid-${getTimestamp()}.png`
-      planetoidScene.downloadScenePng(fileName)
+      planetoidScene.downloadScenePng(fileName, $state.snapshot(sceneSettings))
     } catch (error) {
       console.error(error)
     } finally {
@@ -757,6 +757,7 @@
               liquidDepthFalloff={planetoid.liquidDepthFalloff}
               liquidRoughness={planetoid.liquidRoughness}
               liquidShore={planetoid.liquidShore}
+              liquidSaturation={planetoid.liquidSaturation}
               atmospherePalette={planetoid.atmospherePalette}
               enableAtmosphere={planetoid.enableAtmosphere}
               atmosphereIntensity={planetoid.atmosphereIntensity}
@@ -887,7 +888,18 @@
           {#each controls.scene.filter((control) => control !== 'seed') as control (control)}
             {@render numberInput(control, sceneViewMode !== 'mesh')}
           {/each}
+          {#each controls.export as control (control)}
+            {@render numberInput(control)}
+          {/each}
         </div>
+        <label class="toggle-row">
+          <span>{schema.fitToFrame.label}</span>
+          <input
+            id={controlId('fitToFrame')}
+            type="checkbox"
+            bind:checked={sceneSettings.fitToFrame}
+          />
+        </label>
         <SeedControl
           id={controlId('seed')}
           label={PlanetoidSchema.seed.label}

@@ -40,13 +40,17 @@ export function readCameraView(camera: Camera, controls: OrbitControls): Require
   }
 }
 
-/** `--camera-*` CLI flags for a view, rounded and clamped so the scripts accept them. */
-export function cameraViewCliArgs(view: CameraView): string[] {
+/**
+ * `--camera-*` CLI flags for a view, rounded and clamped so the scripts accept them. A body fitted
+ * to the frame sets its own zoom, so the distance is left out then: passing it would turn
+ * fitting off.
+ */
+export function cameraViewCliArgs(view: CameraView, fitToFrame = false): string[] {
   const format = (value: number, digits: number) => String(Number(value.toFixed(digits)))
   const { distance: distanceLimits, elevation: elevationLimits } = CameraViewLimits
   const args: string[] = []
 
-  if (view.distance !== undefined) {
+  if (view.distance !== undefined && !fitToFrame) {
     const distance = MathUtils.clamp(view.distance, distanceLimits.min, distanceLimits.max)
     args.push('--camera-distance', format(distance, 2))
   }

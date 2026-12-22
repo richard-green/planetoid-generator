@@ -82,7 +82,7 @@
   type GasGiantSceneExports = {
     setCameraView: (view: CameraView) => void
     getCameraView: () => CameraView | undefined
-    downloadScenePng: (fileName?: string) => boolean
+    downloadScenePng: (fileName?: string, exportSettings?: SceneSettings) => boolean
     downloadTextureMapPng: (fileName?: string) => Promise<boolean>
     downloadNormalMapPng: (fileName?: string) => Promise<boolean>
   }
@@ -556,7 +556,7 @@
     isSaving = true
     try {
       const fileName = `generated-gas-giant-${getTimestamp()}.png`
-      gasGiantScene.downloadScenePng(fileName)
+      gasGiantScene.downloadScenePng(fileName, $state.snapshot(sceneSettings))
     } catch (error) {
       console.error(error)
     } finally {
@@ -734,7 +734,18 @@
           {#each controls.scene.filter((control) => control !== 'seed') as control (control)}
             {@render numberInput(control, sceneViewMode !== 'mesh')}
           {/each}
+          {#each controls.export as control (control)}
+            {@render numberInput(control)}
+          {/each}
         </div>
+        <label class="toggle-row">
+          <span>{schema.fitToFrame.label}</span>
+          <input
+            id={controlId('fitToFrame')}
+            type="checkbox"
+            bind:checked={sceneSettings.fitToFrame}
+          />
+        </label>
         <SeedControl
           id={controlId('seed')}
           label={schema.seed.label}

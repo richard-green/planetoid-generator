@@ -43,6 +43,8 @@
     plasmaSharpness?: number
     plasmaTextureScale?: number
     colorTextureSize?: TextureSize
+    exportSize?: number
+    fitToFrame?: boolean
     autoRotate?: boolean
     showStarSurface?: boolean
   }
@@ -78,6 +80,8 @@
     plasmaSharpness = DefaultValues.plasmaSharpness,
     plasmaTextureScale = DefaultValues.plasmaTextureScale,
     colorTextureSize = DefaultValues.colorTextureSize,
+    exportSize = DefaultValues.exportSize,
+    fitToFrame = DefaultValues.fitToFrame,
     autoRotate = false,
     showStarSurface = true,
   }: Props = $props()
@@ -113,6 +117,8 @@
     plasmaSharpness,
     plasmaTextureScale,
     colorTextureSize,
+    exportSize,
+    fitToFrame,
   })
 
   type StarExports = {
@@ -137,8 +143,16 @@
     return starRef?.downloadTextureMapPng(fileName) ?? false
   }
 
+  // Radius of the halo and plasma shells' geometry before their scale.
+  const SHELL_RADIUS = 2.05
+
   export function downloadScenePng(fileName = 'star-render.png') {
-    return downloadScenePngFile(renderer, scene, $camera, fileName)
+    // The halo and plasma shells are the star's outermost drawn surfaces.
+    const radius = SHELL_RADIUS * Math.max(1, haloSize, 1 + plasmaExtent)
+    return downloadScenePngFile(renderer, scene, $camera, fileName, {
+      size: exportSize,
+      framing: fitToFrame ? { radius, target: controlsRef?.target } : undefined,
+    })
   }
 
   export function setCameraView(view: CameraView) {

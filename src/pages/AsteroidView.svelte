@@ -517,7 +517,18 @@
           {#each controls.scene.filter((control) => control !== 'seed') as control (control)}
             {@render numberInput(control)}
           {/each}
+          {#each controls.export as control (control)}
+            {@render numberInput(control)}
+          {/each}
         </div>
+        <label class="toggle-row">
+          <span>{schema.fitToFrame.label}</span>
+          <input
+            id={controlId('fitToFrame')}
+            type="checkbox"
+            bind:checked={sceneSettings.fitToFrame}
+          />
+        </label>
         <SeedControl
           id={controlId('seed')}
           label={schema.seed.label}

@@ -379,6 +379,15 @@
           <span>Auto-rotate</span>
           <input id="auto-rotate" type="checkbox" bind:checked={autoRotate} />
         </label>
+        <div class="control-grid">
+          {#each controls.export as control (control)}
+            {@render numberInput(control)}
+          {/each}
+        </div>
+        <label class="toggle-row">
+          <span>{schema.fitToFrame.label}</span>
+          <input id={controlId('fitToFrame')} type="checkbox" bind:checked={star.fitToFrame} />
+        </label>
         <SeedControl
           id={controlId('seed')}
           label={schema.seed.label}

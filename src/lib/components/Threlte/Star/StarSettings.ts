@@ -10,6 +10,7 @@ import {
 } from '../../../types/settingsSchema'
 import { type TextureSize } from '../../../types/textureSize'
 import { cameraViewCliArgs, type CameraView } from '../../../utils/cameraView'
+import { DefaultExportValues, ExportSchema, type ExportSettings } from '../SceneSettings'
 
 export type StarPaletteName = 'White' | 'Blue' | 'Yellow' | 'Orange' | 'Red'
 
@@ -52,7 +53,7 @@ export type StarSettings = {
   sunspotNeighbours: number
   penumbraScale: number
   sunspotDarkness: number
-}
+} & ExportSettings
 
 export const StarSections = [
   'scene',
@@ -62,6 +63,7 @@ export const StarSections = [
   'sunspots',
   'halo',
   'plasma',
+  'export',
 ] as const
 export type StarSection = (typeof StarSections)[number]
 
@@ -69,6 +71,7 @@ export type StarRangeKey = NumericKeys<StarSettings>
 export type StarRangeValues = Pick<StarSettings, StarRangeKey>
 
 export const DefaultValues: StarSettings = {
+  ...DefaultExportValues,
   seed: 1,
   palette: 'Yellow',
   brightness: 1,
@@ -114,6 +117,7 @@ function num(section: StarSection, ...[label, cliFlag, min, max, step]: NumberSp
 }
 
 export const StarSchema: SettingsSchema<StarSettings, StarSection> = {
+  ...ExportSchema,
   seed: { ...num('scene', 'Seed', '--seed', 1, 999999, 1), integer: true },
   palette: {
     kind: 'enum',
@@ -184,7 +188,7 @@ export function sanitizeStarSettings(input: unknown): StarSettings {
 
 export function buildStarCliCommand(settings: StarSettings, camera?: CameraView) {
   const args = toCliArgs(StarSchema, sanitizeStarSettings(settings), ['seed'])
-  if (camera) args.push(...cameraViewCliArgs(camera))
+  if (camera) args.push(...cameraViewCliArgs(camera, settings.fitToFrame))
   args.push(StarSchema.seed.cliFlag, '1', '--step', '1', '--count', '1')
 
   return `npm run auto-generate-stars -- ${args.join(' ')}`

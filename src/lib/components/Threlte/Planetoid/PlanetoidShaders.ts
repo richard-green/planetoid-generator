@@ -119,6 +119,7 @@ export const fragmentShader = `
   uniform float uLiquidSize;
   uniform float uLiquidDepthFalloff;
   uniform float uLiquidShore;
+  uniform float uLiquidSaturation;
   uniform vec3 uLiquidColor;
   uniform int uLiquidPaletteSize;
   uniform vec3 uLiquidPalette[${MAX_PALETTE}];
@@ -1680,14 +1681,24 @@ export const fragmentShader = `
       float shade = shelfDepth * uLiquidDepthFalloff * 4.6 / max(reach, 0.3);
       // Gaussian falloff: the shelf keeps its pale colour, then shades steadily into the deep.
       float deepness = 1.0 - exp(-shade * shade);
+      // samplePalette reads -1..1 (the terrain noise range); deepness is 0..1.
       vec3 liquidColor =
-        samplePalette(deepness, uLiquidPaletteSize, uLiquidPalette, uLiquidPalettePositions) *
+        samplePalette(
+          deepness * 2.0 - 1.0,
+          uLiquidPaletteSize,
+          uLiquidPalette,
+          uLiquidPalettePositions
+        ) *
         uLiquidColor;
       // Sediment mottles the shallows and fades out over deep water.
       float sediment = perlin3(spherePos * 46.0 + seed * 0.37 + vec3(5.3, 71.7, 13.9));
       liquidColor *= 1.0 + sediment * 0.18 * (1.0 - deepness);
       // The shallows let a little of the lake bed show through.
       liquidColor = mix(finalColor * liquidColor * 2.0, liquidColor, mix(0.55, 1.0, deepness));
+      // Saturation scales the colour away from (above 1) or toward (below 1) its own grey,
+      // keeping its brightness.
+      float liquidLuma = dot(liquidColor, vec3(0.2126, 0.7152, 0.0722));
+      liquidColor = max(mix(vec3(liquidLuma), liquidColor, uLiquidSaturation), vec3(0.0));
       finalColor = mix(finalColor, liquidColor, liquid);
     }
 

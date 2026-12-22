@@ -15,7 +15,6 @@ import { AsteroidPaletteNames, type AsteroidPaletteName } from './AsteroidPalett
 export type AsteroidSettings = {
   seed: number
   previewQuality: number
-  exportSize: number
   exportSupersampling: number
   elongation: number
   flatness: number
@@ -59,7 +58,7 @@ export type AsteroidSettings = {
 
 export type AsteroidConfiguration = AsteroidSettings & SceneSettings
 
-export const AsteroidSections = ['scene', 'shape', 'craters', 'surface', 'color'] as const
+export const AsteroidSections = ['scene', 'shape', 'craters', 'surface', 'color', 'export'] as const
 export type AsteroidSection = (typeof AsteroidSections)[number]
 
 export type AsteroidRangeKey = NumericKeys<AsteroidConfiguration>
@@ -67,7 +66,6 @@ export type AsteroidRangeKey = NumericKeys<AsteroidConfiguration>
 export const DefaultAsteroidValues: AsteroidSettings = {
   seed: 1,
   previewQuality: 2,
-  exportSize: 1600,
   exportSupersampling: 2,
   elongation: 0.9,
   flatness: 0.35,
@@ -113,6 +111,7 @@ export const DefaultAsteroidSceneValues: SceneSettings = {
   ...DefaultSceneValues,
   sunElevation: 25,
   sunAscension: -50,
+  exportSize: 1600,
 }
 
 export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSection> = {
@@ -136,21 +135,11 @@ export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSecti
     max: 3,
     step: 0.25,
   },
-  exportSize: {
-    kind: 'number',
-    label: 'Export size (px)',
-    cliFlag: '--export-size',
-    section: 'scene',
-    min: 256,
-    max: 4096,
-    step: 64,
-    integer: true,
-  },
   exportSupersampling: {
     kind: 'number',
     label: 'Export supersampling',
     cliFlag: '--export-supersampling',
-    section: 'scene',
+    section: 'export',
     min: 1,
     max: 4,
     step: 1,
@@ -515,18 +504,20 @@ export function sanitizeAsteroidSettings(input: unknown): AsteroidSettings {
     axialTilt: _axialTilt,
     sunElevation: _sunElevation,
     sunAscension: _sunAscension,
+    exportSize: _exportSize,
+    fitToFrame: _fitToFrame,
     ...settings
   } = sanitizeWithSchema(AsteroidSchema, DefaultConfiguration, input)
   return settings
 }
 
 export function sanitizeAsteroidSceneSettings(input: unknown): SceneSettings {
-  const { axialTilt, sunElevation, sunAscension } = sanitizeWithSchema(
+  const { axialTilt, sunElevation, sunAscension, exportSize, fitToFrame } = sanitizeWithSchema(
     AsteroidSchema,
     DefaultConfiguration,
     input
   )
-  return { axialTilt, sunElevation, sunAscension }
+  return { axialTilt, sunElevation, sunAscension, exportSize, fitToFrame }
 }
 
 export function sanitizeAsteroidPresetSettings(input: unknown): AsteroidConfiguration {
@@ -540,7 +531,7 @@ export function buildAsteroidCliCommand(
 ) {
   const sanitizedSettings = sanitizeAsteroidSettings(settings)
   const args = toCliArgs(AsteroidSchema, { ...sceneSettings, ...sanitizedSettings }, ['seed'])
-  if (camera) args.push(...cameraViewCliArgs(camera))
+  if (camera) args.push(...cameraViewCliArgs(camera, sceneSettings.fitToFrame))
   args.push(
     AsteroidSchema.seed.cliFlag,
     String(sanitizedSettings.seed),

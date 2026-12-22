@@ -117,6 +117,7 @@
     liquidDepthFalloff,
     liquidRoughness,
     liquidShore,
+    liquidSaturation,
     atmospherePalette,
     enableAtmosphere,
     atmosphereIntensity,
@@ -162,6 +163,7 @@
   } = $derived(settings)
 
   let mesh = $state<Mesh | undefined>(undefined)
+  let dustCloudMesh: Mesh | undefined = $state(undefined)
   let mapPreviewMesh = $state<Mesh | undefined>(undefined)
   let material = $state<MeshStandardMaterial | undefined>(undefined)
   let mapPreviewMaterial = $state<MeshBasicMaterial | undefined>(undefined)
@@ -230,6 +232,7 @@
           liquidSize,
           liquidDepthFalloff,
           liquidShore,
+          liquidSaturation,
           liquidColor,
           liquidPalette: trackPalette(LiquidPalettes[liquidPalette]),
         }
@@ -261,8 +264,8 @@
   )
   let disposableGeometry: BufferGeometry = initialGeometry
   let massCentre = $state(new Vector3())
-  // eslint-disable-next-line no-useless-assignment -- Read by the reactive atmosphere radius.
   let meanRadius = $state(2)
+  let maxRadius = 2
 
   const { renderer, invalidate } = useThrelte()
 
@@ -382,6 +385,30 @@
     const flipped = flipRowsRgba(pixels, width, height)
     const converted = options.convertLinearToSrgb ? convertLinearRgbaToSrgb(flipped) : flipped
     return triggerPngDownload(width, height, converted, fileName)
+  }
+
+  /**
+   * Radius about the scene origin (the centre of mass) that holds the terrain, the cloud shell
+   * and the atmosphere, for framing exports. 0 in the flat map views, which are not framed.
+   */
+  export function framingRadius() {
+    if (viewMode !== 'mesh') return 0
+    // The cloud shell is centred on the mesh's own origin, which sits at -massCentre.
+    const offset = massCentre.length()
+    return Math.max(
+      maxRadius,
+      showDustClouds ? dustCloudRadius + offset : 0,
+      showAtmosphere ? meanRadius + atmosphereThickness * 2 : 0
+    )
+  }
+
+  /**
+   * Turns the cloud shell about its own axis on top of the planet's rotation, so the weather
+   * drifts against the surface. The shell is a child of the planet mesh, which only translates
+   * it, so its local Y is the spin axis.
+   */
+  export function spinClouds(radians: number) {
+    if (dustCloudMesh) dustCloudMesh.rotation.y += radians
   }
 
   export async function downloadTextureMapPng(fileName = 'planetoid-texture-map.png') {
@@ -594,6 +621,18 @@
     return position.count > 0 ? total / position.count : 2
   }
 
+  function maxDistanceFrom(targetGeometry: BufferGeometry, centre: Vector3) {
+    const position = targetGeometry.attributes.position
+    const vertex = new Vector3()
+    let largest = 0
+
+    for (let i = 0; i < position.count; i++) {
+      largest = Math.max(largest, vertex.fromBufferAttribute(position, i).distanceTo(centre))
+    }
+
+    return position.count > 0 ? largest : 2
+  }
+
   function deformGeometry(
     targetGeometry: BufferGeometry,
     sourcePositions: Float32Array,
@@ -710,6 +749,7 @@
     const centre = centreOfMass(geometry)
     massCentre = centre
     meanRadius = meanDistanceFrom(geometry, centre)
+    maxRadius = maxDistanceFrom(geometry, centre)
   })
 
   $effect(() => {
@@ -1073,6 +1113,7 @@
     />
     {#if showDustClouds && dustCloudTexture}
       <T.Mesh
+        bind:ref={dustCloudMesh}
         geometry={dustCloudGeometry}
         scale={[dustCloudRadius, dustCloudRadius, dustCloudRadius]}
         renderOrder={1}

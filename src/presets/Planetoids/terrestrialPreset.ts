@@ -85,6 +85,7 @@ export const terrestrialPreset: PlanetoidPreset = {
     liquidDepthFalloff: 1,
     liquidRoughness: 0.12,
     liquidShore: 0.5,
+    liquidSaturation: 1,
     enableDustClouds: true,
     dustCloudPalette: 'frost',
     dustCloudWeights: {

@@ -68,6 +68,7 @@ export const GasGiantSections = [
   'storms',
   'rings',
   'atmosphere',
+  'export',
 ] as const
 export type GasGiantSection = (typeof GasGiantSections)[number]
 
@@ -352,6 +353,8 @@ export function sanitizeGasGiantSettings(input: unknown): GasGiantSettings {
     axialTilt: _axialTilt,
     sunElevation: _sunElevation,
     sunAscension: _sunAscension,
+    exportSize: _exportSize,
+    fitToFrame: _fitToFrame,
     ...settings
   } = constrainRingRadii(sanitizeWithSchema(GasGiantSchema, DefaultConfiguration, migratedRaw))
   return settings
@@ -373,7 +376,7 @@ export function buildGasGiantCliCommand(
     ['seed']
   )
   if (exportTextures) args.push('--export-textures')
-  else if (camera) args.push(...cameraViewCliArgs(camera))
+  else if (camera) args.push(...cameraViewCliArgs(camera, sceneSettings.fitToFrame))
   args.push(GasGiantSchema.seed.cliFlag, '1', '--step', '1', '--count', '1')
 
   return `npm run auto-generate-gas-giants -- ${args.join(' ')}`

@@ -64,7 +64,12 @@ export type LavaShape = Pick<
 export type LiquidShape = Partial<
   Pick<
     PlanetoidSettings,
-    'liquidCoverage' | 'liquidSize' | 'liquidDepthFalloff' | 'liquidShore' | 'liquidColor'
+    | 'liquidCoverage'
+    | 'liquidSize'
+    | 'liquidDepthFalloff'
+    | 'liquidShore'
+    | 'liquidSaturation'
+    | 'liquidColor'
   >
 > & {
   liquidPalette?: PaletteColor[]
@@ -210,6 +215,7 @@ const material = new ShaderMaterial({
     uLiquidSize: new Uniform(DefaultValues.liquidSize),
     uLiquidDepthFalloff: new Uniform(DefaultValues.liquidDepthFalloff),
     uLiquidShore: new Uniform(DefaultValues.liquidShore),
+    uLiquidSaturation: new Uniform(DefaultValues.liquidSaturation),
     uLiquidColor: new Uniform(new Vector3(1, 1, 1)),
     uLiquidPaletteSize: new Uniform(2),
     uLiquidPalette: new Uniform(Array.from({ length: MAX_PALETTE }, () => new Vector3(1, 1, 1))),
@@ -511,6 +517,7 @@ function renderTexture(
     ['uLiquidSize', 'liquidSize'],
     ['uLiquidDepthFalloff', 'liquidDepthFalloff'],
     ['uLiquidShore', 'liquidShore'],
+    ['uLiquidSaturation', 'liquidSaturation'],
   ] as const) {
     material.uniforms[uniform].value = sanitizePlanetoidNumber(key, liquid?.[key])
   }

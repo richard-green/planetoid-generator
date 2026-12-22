@@ -210,6 +210,13 @@ function parseArgs<T, Section extends string>(
     throw new Error(`count must be a positive integer. Received: ${options.count}`)
   }
 
+  // Fitting the body to the frame sets the export's zoom, so an explicit camera distance would
+  // be ignored. Asking for a distance turns fitting off unless --fit-to-frame says otherwise.
+  const overrides = options.overrides as Record<string, unknown>
+  if (options.camera.distance !== undefined && 'fitToFrame' in config.schema) {
+    overrides.fitToFrame ??= false
+  }
+
   return options
 }
 

@@ -19,43 +19,14 @@ export const LiquidPalettes: Record<LiquidPaletteName, Palette> = {
     { r: 13, g: 48, b: 92, position: 0.7 },
     { r: 6, g: 20, b: 48, position: 1 },
   ],
+  // Clear water over pale sand: a soft aqua shelf that shades through teal into a muted deep blue.
   tropical: [
-    {
-      r: 182,
-      g: 234,
-      b: 216,
-      position: 0.13,
-    },
-    {
-      r: 84,
-      g: 210,
-      b: 204,
-      position: 0.27,
-    },
-    {
-      r: 26,
-      g: 164,
-      b: 188,
-      position: 0.4,
-    },
-    {
-      r: 14,
-      g: 98,
-      b: 156,
-      position: 0.57,
-    },
-    {
-      r: 8,
-      g: 44,
-      b: 98,
-      position: 0.7,
-    },
-    {
-      r: 5,
-      g: 22,
-      b: 58,
-      position: 0.88,
-    },
+    { r: 120, g: 178, b: 170, position: 0 },
+    { r: 78, g: 158, b: 162, position: 0.2 },
+    { r: 44, g: 126, b: 150, position: 0.4 },
+    { r: 26, g: 88, b: 128, position: 0.6 },
+    { r: 16, g: 54, b: 92, position: 0.8 },
+    { r: 10, g: 34, b: 64, position: 1 },
   ],
   ammonia: [
     { r: 196, g: 226, b: 214, position: 0 },

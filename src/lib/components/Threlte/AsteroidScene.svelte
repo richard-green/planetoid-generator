@@ -253,14 +253,14 @@
   export async function downloadScenePng(fileName = 'asteroid-render.png') {
     // Make sure the full-resolution surface is baked before capturing.
     await asteroid?.flushBake()
-    return downloadScenePngFile(
-      renderer,
-      scene,
-      $camera,
-      fileName,
-      settings.exportSize,
-      settings.exportSupersampling
-    )
+    return downloadScenePngFile(renderer, scene, $camera, fileName, {
+      size: sceneSettings.exportSize,
+      supersample: settings.exportSupersampling,
+      framing:
+        sceneSettings.fitToFrame && boundingRadius > 0
+          ? { radius: boundingRadius, target: controlsRef?.target }
+          : undefined,
+    })
   }
 
   export function setCameraView(view: CameraView) {

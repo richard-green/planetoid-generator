@@ -50,9 +50,25 @@ Settings you omit keep the page's default value. Overriding any value in a secti
 switched off (e.g. `--crater-count`) also switches that section on, unless you set its toggle
 explicitly (e.g. `--craters-enabled false`).
 
+### Export size and framing
+
+Scene PNGs are square. Every body page (planetoids, gas giants, stars, asteroids) shares these
+settings, which also appear in the page's Scene section:
+
+| Option                  | Description                                                                |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `--export-size <n>`     | Side of the PNG in pixels (`256`–`8192`; default `2048`, asteroids `1600`) |
+| `--fit-to-frame <bool>` | Zoom so the body fills the image (default `true`)                          |
+
+When fitting, the camera moves along its line of sight until a sphere holding everything the
+body draws fills the image, less an 8% margin on each side. That sphere covers the terrain,
+cloud shell and atmosphere on planetoids; the rings and atmosphere on gas giants; and the halo and
+plasma shells on stars. Rings and glow stay inside the image from any viewing angle, so a body
+with wide rings or a large halo comes out smaller than one without them.
+
 ### Camera
 
-Scene PNGs are rendered at 1200×1200 from the default front view unless you set:
+Scene PNGs use the default front view unless you set:
 
 | Option                      | Description                                            |
 | --------------------------- | ------------------------------------------------------ |
@@ -61,7 +77,9 @@ Scene PNGs are rendered at 1200×1200 from the default front view unless you set
 | `--camera-azimuth <n>`      | Degrees around the main axis (`0` = front)             |
 | `--camera-azimuth-step <n>` | Degrees added per image, for turntables                |
 
-When camera options are used, file names get an `-azNNN` suffix.
+Fitting sets the zoom itself, so `--camera-distance` turns fitting off unless you also pass
+`--fit-to-frame true`. Elevation and azimuth apply either way. When camera options are used, file
+names get an `-azNNN` suffix.
 
 ## Examples
 

@@ -12,7 +12,7 @@
     type GasGiantSettings,
     type GasGiantViewMode,
   } from './GasGiant/GasGiantSettings'
-  import { DefaultSceneValues } from './SceneSettings'
+  import { DefaultExportValues, DefaultSceneValues, type ExportSettings } from './SceneSettings'
   import PlanetaryRingShadow from './Rings/RingShadow.svelte'
   import PlanetaryRings from './Rings/Rings.svelte'
   import type { RingSettings } from './Rings/RingSettings'
@@ -143,8 +143,32 @@
     return (await gasGiantRef?.downloadNormalMapPng(fileName)) ?? false
   }
 
-  export function downloadScenePng(fileName = 'gas-giant-render.png') {
-    return downloadScenePngFile(renderer, scene, $camera, fileName, 2048, 2, true)
+  // Matches the planet and ring radius the scene renders with.
+  const PLANET_RADIUS = 2
+
+  /** Radius that holds the planet, its atmosphere shell and its rings at any tilt. */
+  function framingRadius() {
+    if (viewMode !== 'mesh') return 0
+    const ringOuter = Math.max(ringOuterRadius, ringInnerRadius + 0.05) * PLANET_RADIUS
+    const showAtmosphere = enableAtmosphere && atmosphereIntensity > 0
+    return Math.max(
+      PLANET_RADIUS,
+      enableRings ? ringOuter : 0,
+      showAtmosphere ? PLANET_RADIUS + atmosphereThickness * 2 : 0
+    )
+  }
+
+  export function downloadScenePng(
+    fileName = 'gas-giant-render.png',
+    { exportSize, fitToFrame }: ExportSettings = DefaultExportValues
+  ) {
+    const radius = framingRadius()
+    return downloadScenePngFile(renderer, scene, $camera, fileName, {
+      size: exportSize,
+      supersample: 2,
+      fitViewport: true,
+      framing: fitToFrame && radius > 0 ? { radius, target: controlsRef?.target } : undefined,
+    })
   }
 
   export function setCameraView(view: CameraView) {
