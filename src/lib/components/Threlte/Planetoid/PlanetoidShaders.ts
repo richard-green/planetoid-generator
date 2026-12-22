@@ -1092,7 +1092,8 @@ export const fragmentShader = `
   // Blender's Noise Texture (fBm, normalised to [0, 1]) with fractional detail and distortion,
   // so node values from Blender carry over. Our gradients are unit length and Blender's are
   // sqrt(2), hence the 1.39. Octaves stop at 7: finer ones are below a texel of the cloud map.
-  float blenderNoise(vec3 p, float detail, float roughness, float distortion) {
+  // coarse is the same noise from its first three octaves only.
+  float blenderNoise(vec3 p, float detail, float roughness, float distortion, out float coarse) {
     if (distortion != 0.0) {
       p += vec3(
         perlin3(p + vec3(13.5, 47.2, 91.3)),
@@ -1106,12 +1107,14 @@ export const fragmentShader = `
     float amplitude = 1.0;
     float maxAmplitude = 0.0;
     float sum = 0.0;
+    coarse = 0.5;
     for (int i = 0; i < 8 * uOne; i++) {
       if (float(i) > whole) break;
       sum += perlin3(p * frequency) * 1.39 * amplitude;
       maxAmplitude += amplitude;
       amplitude *= roughness;
       frequency *= 2.0;
+      if (i == 2) coarse = 0.5 * sum / maxAmplitude + 0.5;
     }
     float value = 0.5 * sum / maxAmplitude + 0.5;
     float remainder = octaves - whole;
@@ -1316,22 +1319,36 @@ export const fragmentShader = `
     float banksValue = 0.0;
     float banksShade = 0.0;
     if (banksWeight > 0.001) {
+      // Fine detail smears into marbled streaks wherever the flow warp folds, so the banks
+      // follow only a third of it: enough to drift with the weather without shearing.
+      vec3 banksPos = normalize(mix(spherePos, flow, 0.35)) * frequency;
       // Blender's generated coordinates span the object's bounds, half its object coordinates.
-      vec3 generated = cloudPos * 0.5 + seed * 0.37;
-      vec3 objectPos = cloudPos + seed * 0.53 + vec3(17.3, 5.9, 41.1);
-      float billowA = blenderNoise(generated * 2.5 + vec3(3.1, 7.9, 1.3), 10.0, 0.8, 0.0);
-      float billowB = blenderNoise(objectPos * 5.8, 8.0, 0.873, 0.0);
-      float holes = blenderNoise(generated * 2.0 + vec3(29.7, 11.3, 53.9), 8.9, 0.827, 1.1);
-      float erosionNoise = blenderNoise(generated * 4.0 + vec3(61.1, 37.7, 7.3), 15.0, 0.967, 1.0);
+      vec3 generated = banksPos * 0.5 + seed * 0.37;
+      vec3 objectPos = banksPos + seed * 0.53 + vec3(17.3, 5.9, 41.1);
+      float coarseA;
+      float coarseB;
+      float unused;
+      float billowA = blenderNoise(generated * 2.5 + vec3(3.1, 7.9, 1.3), 10.0, 0.8, 0.0, coarseA);
+      float billowB = blenderNoise(objectPos * 5.8, 8.0, 0.873, 0.0, coarseB);
+      float holes = blenderNoise(generated * 2.0 + vec3(29.7, 11.3, 53.9), 8.9, 0.827, 1.1, unused);
+      float erosionNoise =
+        blenderNoise(generated * 4.0 + vec3(61.1, 37.7, 7.3), 15.0, 0.967, 1.0, unused);
       float billows = blenderRamp(billowA, 0.5, 1.0) + blenderRamp(billowB, 0.5909, 1.0);
       float erosion = blenderRamp(erosionNoise, 0.4991, 0.7818) - blenderRamp(holes, 0.4291, 0.96);
       float field = billows - blenderRamp(holes, 0.4218, 1.0) - erosion;
       // Coverage 0.5 is the original material; weather adds the planet's banding.
       field += (uDustCloudCoverage - 0.5) * 0.9 + weather * 0.25 - fray;
       banksCover = smoothstep(0.0, 0.06 * edgeWidth, field) * banksWeight * eyeGate;
-      banksThick = smoothstep(0.0, 0.7, field);
-      banksShade = clamp((billows - 0.5) * 1.6 - erosion, -1.0, 1.0);
-      banksValue = clamp(mix(-0.1, 0.9, banksThick) + banksShade * 0.2, -1.0, 1.0);
+      // Thickness keeps rising through the interior, so the normal map sees domes rather
+      // than a plateau.
+      banksThick = 1.0 - exp(-max(field, 0.0) * 1.3);
+      // Depth without a light: puffs (fine billow detail above its own coarse shape) are lit
+      // tops, the dips between them and the eroded channels are in shadow, and thin margins
+      // are greyer than thick cores.
+      float puffs = (billowA - coarseA) * 3.0 + (billowB - coarseB) * 2.0;
+      banksShade = clamp(puffs * 2.2 - erosion * 0.6, -1.0, 1.0);
+      float core = smoothstep(0.0, 0.9, field);
+      banksValue = clamp(mix(-0.45, 0.85, core) + banksShade * 0.35, -1.0, 1.0);
     }
 
     // Cyclone deck: dense spiral cloud with its own relief; the eye stays clear.
