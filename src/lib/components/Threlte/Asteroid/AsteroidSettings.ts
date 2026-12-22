@@ -111,7 +111,6 @@ export const DefaultAsteroidSceneValues: SceneSettings = {
   ...DefaultSceneValues,
   sunElevation: 25,
   sunAscension: -50,
-  exportSize: 1600,
 }
 
 export const AsteroidSchema: SettingsSchema<AsteroidConfiguration, AsteroidSection> = {
