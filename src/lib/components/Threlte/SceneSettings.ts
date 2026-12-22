@@ -8,7 +8,7 @@ export type ExportSettings = {
 }
 
 export const DefaultExportValues: ExportSettings = {
-  exportSize: 2048,
+  exportSize: 1600,
   fitToFrame: true,
 }
 
