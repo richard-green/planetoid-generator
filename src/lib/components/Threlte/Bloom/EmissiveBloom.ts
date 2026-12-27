@@ -5,7 +5,6 @@ import {
   HalfFloatType,
   LinearFilter,
   OneFactor,
-  OneMinusSrcAlphaFactor,
   ShaderMaterial,
   Uniform,
   Vector2,
@@ -78,7 +77,8 @@ const upsampleShader = /* glsl */ `
 // The frame on the canvas is already tone mapped and sRGB-encoded. The glow is softly limited
 // and added as it is: encoding it as well would lift its faint tail across the whole frame.
 // Alpha is raised too, so the glow shows over the transparent background as well as over the
-// planet.
+// planet. It is added just as the colour is: the canvas is premultiplied, and where colour exceeds
+// alpha, as it would over the atmosphere, PNG encoding overflows and corrupts the hue.
 const compositeShader = /* glsl */ `
   uniform sampler2D tSource;
   uniform float uStrength;
@@ -182,7 +182,7 @@ export class EmissiveBloom {
     blendDst: OneFactor,
     blendEquationAlpha: AddEquation,
     blendSrcAlpha: OneFactor,
-    blendDstAlpha: OneMinusSrcAlphaFactor,
+    blendDstAlpha: OneFactor,
     depthTest: false,
     depthWrite: false,
   })
