@@ -9,6 +9,7 @@
     "typecheck:app": "tsc -p tsconfig.app.json --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "preview": "vite preview",
+    "open-browser": "tsx scripts/open-browser.ts",
     "auto-generate-planetoids": "tsx scripts/auto-generate-planetoids.ts",
     "auto-generate-asteroids": "tsx scripts/auto-generate-asteroids.ts",
     "auto-generate-gas-giants": "tsx scripts/auto-generate-gas-giants.ts",
