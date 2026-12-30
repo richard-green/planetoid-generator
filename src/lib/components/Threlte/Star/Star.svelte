@@ -41,7 +41,7 @@
   let material = $state<ShaderMaterial | undefined>(undefined)
   let haloMaterial = $state<ShaderMaterial | undefined>(undefined)
   let colorTexture = $state<Texture | undefined>(undefined)
-  const { renderer } = useThrelte()
+  const { renderer, invalidate } = useThrelte()
   const activePalette = $derived([
     ...trackPalette(StarPalettes[settings.palette] ?? StarPalettes.Orange),
   ])
@@ -187,6 +187,7 @@
     material.uniforms.uMap.value = nextTexture
     material.uniforms.uLimbColor.value = limbColor
     material.uniforms.uLimbIntensity.value = settings.limbBrightness
+    invalidate()
 
     return () => {
       if (colorTexture === nextTexture) colorTexture = undefined
@@ -226,14 +227,26 @@
     plasmaUniforms.uPlasmaTurbulence.value = settings.plasmaTurbulence
     plasmaUniforms.uPlasmaSharpness.value = settings.plasmaSharpness
     plasmaUniforms.uPlasmaTextureScale.value = settings.plasmaTextureScale
+    invalidate()
   })
 
-  useTask((delta) => {
-    if (!autoRotate) return
-    const rotation = delta * 0.07
-    if (mesh) mesh.rotation.y += rotation
-    if (plasmaMesh) plasmaMesh.rotation.y += rotation
+  $effect(() => {
+    void showStarSurface
+    void haloSize
+    invalidate()
   })
+
+  // Only asks for the next frame while rotating, so a still star is not redrawn.
+  useTask(
+    (delta) => {
+      if (!autoRotate) return
+      const rotation = delta * 0.07
+      if (mesh) mesh.rotation.y += rotation
+      if (plasmaMesh) plasmaMesh.rotation.y += rotation
+      invalidate()
+    },
+    { autoInvalidate: false }
+  )
 
   onDestroy(() => {
     geometry.dispose()

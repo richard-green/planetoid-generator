@@ -1193,21 +1193,25 @@
 
   const traceFrame = createFrameMonitor('planetoid')
 
-  useTask((delta) => {
-    traceFrame(delta, () => ({
-      drawCalls: renderer.info.render.calls,
-      triangles: renderer.info.render.triangles,
-      programs: renderer.info.programs?.length,
-      textures: renderer.info.memory.textures,
-      geometries: renderer.info.memory.geometries,
-    }))
+  // autoInvalidate is off so this task does not keep the scene redrawing every frame.
+  useTask(
+    (delta) => {
+      traceFrame(delta, () => ({
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        programs: renderer.info.programs?.length,
+        textures: renderer.info.memory.textures,
+        geometries: renderer.info.memory.geometries,
+      }))
 
-    if (mesh) {
-      mesh.position.x = -massCentre.x
-      mesh.position.y = -massCentre.y
-      mesh.position.z = -massCentre.z
-    }
-  })
+      if (mesh) {
+        mesh.position.x = -massCentre.x
+        mesh.position.y = -massCentre.y
+        mesh.position.z = -massCentre.z
+      }
+    },
+    { autoInvalidate: false }
+  )
 </script>
 
 {#if viewMode === 'mesh'}
