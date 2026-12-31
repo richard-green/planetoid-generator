@@ -76,6 +76,8 @@ export type LiquidShape = Partial<
 }
 
 type SurfaceDetailTextureOptions = {
+  /** Shader features to render with; defaults to everything. */
+  features?: number
   surfaceDetail?: SurfaceDetailShape
   lava?: LavaShape
   liquid?: LiquidShape
@@ -124,6 +126,7 @@ type ColorNoiseOptions = Partial<
 >
 
 type ColorTextureOptions = ColorNoiseOptions & {
+  features?: number
   surfaceDetail?: SurfaceDetailShape
   lava?: LavaShape
   liquid?: LiquidShape
@@ -302,19 +305,62 @@ quad.frustumCulled = false
 scene.add(quad)
 
 type TextureMode = 0 | 4 | 5 | 6 | 7 | 8 | 9
-const materialsByMode = new Map<TextureMode, ShaderMaterial>([[0, material]])
+
+// Terrain features whose code is only compiled when needed. The D3D compiler inlines everything,
+// so each one adds tens of seconds to a program's compile time, even when its uniform is off.
+const FEATURE_DEFINES = ['FEATURE_DETAIL', 'FEATURE_LAVA', 'FEATURE_ICE', 'FEATURE_RIDGES'] as const
+const DETAIL = 1
+const LAVA = 2
+const ICE = 4
+const RIDGES = 8
+const ALL_FEATURES = DETAIL | LAVA | ICE | RIDGES
+
+// The features each mode's code can reach; the cloud modes use none of them.
+const MODE_FEATURES: Record<TextureMode, number> = {
+  0: ALL_FEATURES,
+  4: ALL_FEATURES,
+  5: 0,
+  6: 0,
+  7: LAVA,
+  8: ICE | RIDGES,
+  9: 0,
+}
+
+/** The bit mask of shader features the given settings need. */
+export function planetoidShaderFeatures(
+  settings: Pick<
+    PlanetoidSettings,
+    'enableSurfaceDetail' | 'enableLava' | 'enableIceCaps' | 'enableRidges' | 'enableRifts'
+  >
+) {
+  return (
+    (settings.enableSurfaceDetail ? DETAIL : 0) |
+    (settings.enableLava ? LAVA : 0) |
+    (settings.enableIceCaps ? ICE : 0) |
+    (settings.enableRidges || settings.enableRifts ? RIDGES : 0)
+  )
+}
+
+const materialsByVariant = new Map<string, ShaderMaterial>()
 
 // Programs are compiled lazily, so unused modes (e.g. dust clouds) cost nothing.
-function materialForMode(mode: TextureMode) {
-  let modeMaterial = materialsByMode.get(mode)
+function materialForMode(mode: TextureMode, features: number) {
+  // The lava mode is only ever drawn with lava on.
+  const used = mode === 7 ? LAVA : features & MODE_FEATURES[mode]
+  const key = `${mode}:${used}`
+  let modeMaterial = materialsByVariant.get(key)
   if (!modeMaterial) {
+    const defines: Record<string, number | string> = { MODE: mode }
+    FEATURE_DEFINES.forEach((define, bit) => {
+      if (used & (1 << bit)) defines[define] = ''
+    })
     modeMaterial = new ShaderMaterial({
       vertexShader,
       fragmentShader,
-      defines: { MODE: mode },
+      defines,
       uniforms: material.uniforms,
     })
-    materialsByMode.set(mode, modeMaterial)
+    materialsByVariant.set(key, modeMaterial)
   }
   return modeMaterial
 }
@@ -323,11 +369,13 @@ function materialForMode(mode: TextureMode) {
  * Starts compiling the texture programs in the background. 'base' covers the colour and normal
  * programs every planetoid needs; 'clouds' covers the two dust-cloud programs, which are only
  * needed once clouds are enabled; 'lava' covers the lava emission program, and 'liquid' the
- * lake mask program.
+ * lake mask program. `features` selects the terrain features compiled in (see
+ * `planetoidShaderFeatures`).
  */
 export function precompilePlanetoidPrograms(
   renderer: WebGLRenderer,
-  variant: 'base' | 'clouds' | 'cloudVolume' | 'lava' | 'liquid'
+  variant: 'base' | 'clouds' | 'cloudVolume' | 'lava' | 'liquid',
+  features = 0
 ) {
   const modesByVariant: Record<typeof variant, TextureMode[]> = {
     base: [0, 4],
@@ -339,12 +387,12 @@ export function precompilePlanetoidPrograms(
   const modes = modesByVariant[variant]
   return precompilePrograms(
     renderer,
-    `planetoid-${variant}`,
+    `planetoid-${variant}-${features}`,
     modes.map((mode) => ({
       scene,
       camera,
       prepare: () => {
-        quad.material = materialForMode(mode)
+        quad.material = materialForMode(mode, features)
       },
     }))
   )
@@ -436,6 +484,7 @@ function renderTexture(
   height: number,
   noiseOffset: NoiseOffset,
   options: ColorNoiseOptions & {
+    features?: number
     surfaceDetail?: SurfaceDetailShape
     lava?: LavaShape
     liquid?: LiquidShape
@@ -489,7 +538,7 @@ function renderTexture(
     palette?: PaletteColor[]
   }
 ) {
-  quad.material = materialForMode(mode)
+  quad.material = materialForMode(mode, options.features ?? ALL_FEATURES)
   material.uniforms.uResolution.value.set(width, height)
   material.uniforms.uSeed.value.set(noiseOffset.x, noiseOffset.y, noiseOffset.z)
   const tint = parseHexTint(options.surfaceTint)
@@ -824,6 +873,7 @@ export function createPlanetoidColorTexture(
   const width = height * 2
 
   const texture = renderTexture(renderer, 0, width, height, noiseOffset, {
+    features: options.features,
     surfaceDetail: options.surfaceDetail,
     lava: options.lava,
     liquid: options.liquid,
@@ -941,6 +991,7 @@ export function createPlanetoidNormalTexture(
   const width = height * 2
 
   const texture = renderTexture(renderer, 4, width, height, noiseOffset, {
+    features: options.features,
     surfaceDetail: options.surfaceDetail,
     lava: options.lava,
     liquid: options.liquid,

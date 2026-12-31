@@ -296,6 +296,9 @@ async function generate<T, Section extends string>(
         azimuthSuffix = `-az${Math.round(azimuth).toString().padStart(3, '0')}`
       }
       await page.waitForTimeout(options.frameSettleMs)
+      // New settings can need new shader programs; the textures aren't current until they compile.
+      await page.locator('.shader-status').waitFor({ state: 'detached', timeout: 0 })
+      await page.waitForTimeout(options.frameSettleMs)
 
       const baseName = `${config.name}-${runStamp}-seed-${seed.toString().padStart(6, '0')}${azimuthSuffix}`
       if (options.exportTextures) {

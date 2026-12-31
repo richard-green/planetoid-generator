@@ -73,6 +73,9 @@ export const lavaGlsl = `
   // x = heat (0-1), y = lake mask, z = warm crust margin around any lava, w = crack core.
   // caldera is the volcano caldera signal (0-1), or 0 where it isn't available.
   vec4 lavaSignals(vec3 spherePos, vec3 seed, float caldera) {
+#ifndef FEATURE_LAVA
+    return vec4(0.0);
+#else
     float crackFrequency = max(0.1, uLavaCrackScale);
     float crackWidth = max(0.05, uLavaCrackWidth);
 
@@ -122,6 +125,7 @@ export const lavaGlsl = `
 
     float margin = max(max(crackMargin, lakeMargin), smoothstep(0.08, 0.3, caldera));
     return vec4(clamp(heat, 0.0, 1.0), max(lake, calderaLava), margin, crack);
+#endif
   }
 
   // Blackbody-style ramp in linear RGB: dull red through orange to yellow-white.

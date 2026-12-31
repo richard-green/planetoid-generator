@@ -99,6 +99,9 @@ export const surfaceDetailGlsl = /* glsl */ `
   // Returns x = height (noise-space units), y = albedo modifier (about -0.8 .. 0.8).
   // pix is the footprint of one texel on the unit sphere; finer octaves fade out below it.
   vec2 surfaceDetailSample(vec3 spherePos, float pix) {
+#ifndef FEATURE_DETAIL
+    return vec2(0.0);
+#else
     float wRugged = clamp(uSurfaceDetailWeights[0], 0.0, 1.0);
     float wStrata = clamp(uSurfaceDetailWeights[1], 0.0, 1.0);
     float wCracks = clamp(uSurfaceDetailWeights[2], 0.0, 1.0);
@@ -198,24 +201,25 @@ export const surfaceDetailGlsl = /* glsl */ `
       float size = surfaceDetailSize(3);
       vec3 q = p / size;
       float qn = pn / size;
-      float rimA;
-      float rimB;
-      float rimC;
-      float rimD;
-      float floorA;
-      float floorB;
-      float floorC;
-      float floorD;
-      float fadeA = 1.0 - smoothstep(0.15, 0.4, qn * 1.0);
-      float fadeB = 1.0 - smoothstep(0.15, 0.4, qn * 2.3);
-      float fadeC = 1.0 - smoothstep(0.15, 0.4, qn * 5.1);
-      float fadeD = 1.0 - smoothstep(0.15, 0.4, qn * 11.0);
-      float craters = surfCraterField(q * 1.0, 0.30 * wCraterlets, 5.0, rimA, floorA) * fadeA
-        + surfCraterField(q * 2.3, 0.45 * wCraterlets, 17.0, rimB, floorB) / 2.3 * fadeB
-        + surfCraterField(q * 5.1, 0.55 * wCraterlets, 29.0, rimC, floorC) / 5.1 * fadeC
-        + surfCraterField(q * 11.0, 0.65 * wCraterlets, 43.0, rimD, floorD) / 11.0 * fadeD;
-      float rim = max(max(rimA * fadeA, rimB * fadeB), max(rimC * fadeC, rimD * fadeD)) * wCraterlets;
-      float floorTone = max(max(floorA * fadeA, floorB * fadeB), max(floorC * fadeC, floorD * fadeD)) * wCraterlets;
+      vec4 frequencies = vec4(1.0, 2.3, 5.1, 11.0);
+      vec4 densities = vec4(0.30, 0.45, 0.55, 0.65);
+      vec4 salts = vec4(5.0, 17.0, 29.0, 43.0);
+      float craters = 0.0;
+      float rim = 0.0;
+      float floorTone = 0.0;
+      // Looped so the program holds one copy of the crater field instead of four.
+      for (int octave = 0; octave < 4 * AST_ONE; octave++) {
+        float frequency = frequencies[octave];
+        float fade = 1.0 - smoothstep(0.15, 0.4, qn * frequency);
+        float octaveRim;
+        float octaveFloor;
+        craters += surfCraterField(q * frequency, densities[octave] * wCraterlets, salts[octave],
+          octaveRim, octaveFloor) / frequency * fade;
+        rim = max(rim, octaveRim * fade);
+        floorTone = max(floorTone, octaveFloor * fade);
+      }
+      rim *= wCraterlets;
+      floorTone *= wCraterlets;
       craterHeight += craters * 0.9 * size;
       albedo += 0.18 * rim - 0.07 * floorTone;
     }
@@ -225,15 +229,18 @@ export const surfaceDetailGlsl = /* glsl */ `
       float size = surfaceDetailSize(4);
       vec3 q = p / size;
       float qn = pn / size;
-      float rimA;
-      float rimB;
-      float rimC;
-      float fadeA = 1.0 - smoothstep(0.15, 0.4, qn * 3.4);
-      float fadeB = 1.0 - smoothstep(0.15, 0.4, qn * 7.7);
-      float fadeC = 1.0 - smoothstep(0.15, 0.4, qn * 9.3);
-      float boulders = astCellField(q * 3.4, 0.5 * wBoulders, 61.0, 0.0, rimA) / 3.4 * fadeA
-        + astCellField(q * 7.7, 0.5 * wBoulders, 73.0, 0.0, rimB) / 7.7 * fadeB
-        + astCellField(q * 9.3, 0.4 * wBoulders, 89.0, 0.0, rimC) / 9.3 * fadeC * 0.8;
+      vec3 frequencies = vec3(3.4, 7.7, 9.3);
+      vec3 densities = vec3(0.5, 0.5, 0.4);
+      vec3 salts = vec3(61.0, 73.0, 89.0);
+      vec3 gains = vec3(1.0, 1.0, 0.8);
+      float boulders = 0.0;
+      for (int octave = 0; octave < 3 * AST_ONE; octave++) {
+        float frequency = frequencies[octave];
+        float fade = 1.0 - smoothstep(0.15, 0.4, qn * frequency);
+        float unusedRim;
+        boulders += astCellField(q * frequency, densities[octave] * wBoulders, salts[octave], 0.0,
+          unusedRim) / frequency * fade * gains[octave];
+      }
       height += boulders * 1.2 * size;
     }
 
@@ -357,5 +364,6 @@ export const surfaceDetailGlsl = /* glsl */ `
     albedo += clamp(height * 5.0, -0.5, 0.3);
     albedo += clamp(craterHeight * 1.2, -0.08, 0.05);
     return vec2(height + craterHeight, albedo);
+#endif
   }
 `

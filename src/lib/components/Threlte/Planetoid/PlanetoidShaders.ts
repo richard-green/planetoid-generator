@@ -298,20 +298,16 @@ export const fragmentShader = `
     vec3 f = fract(p);
     vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 
-    float n000 = dot(gradientHash3(i), f);
-    float n100 = dot(gradientHash3(i + vec3(1.0, 0.0, 0.0)), f - vec3(1.0, 0.0, 0.0));
-    float n010 = dot(gradientHash3(i + vec3(0.0, 1.0, 0.0)), f - vec3(0.0, 1.0, 0.0));
-    float n110 = dot(gradientHash3(i + vec3(1.0, 1.0, 0.0)), f - vec3(1.0, 1.0, 0.0));
-    float n001 = dot(gradientHash3(i + vec3(0.0, 0.0, 1.0)), f - vec3(0.0, 0.0, 1.0));
-    float n101 = dot(gradientHash3(i + vec3(1.0, 0.0, 1.0)), f - vec3(1.0, 0.0, 1.0));
-    float n011 = dot(gradientHash3(i + vec3(0.0, 1.0, 1.0)), f - vec3(0.0, 1.0, 1.0));
-    float n111 = dot(gradientHash3(i + vec3(1.0, 1.0, 1.0)), f - vec3(1.0, 1.0, 1.0));
-
-    return mix(
-      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
-      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
-      u.z
-    );
+    // A loop over the corners keeps one copy of the hash. The D3D compiler inlines every call, and
+    // this function is called dozens of times.
+    float value = 0.0;
+    for (int c = 0; c < 8 * uOne; c++) {
+      float index = float(c);
+      vec3 corner = vec3(mod(index, 2.0), mod(floor(index * 0.5), 2.0), floor(index * 0.25));
+      vec3 weight = mix(1.0 - u, u, corner);
+      value += dot(gradientHash3(i + corner), f - corner) * (weight.x * weight.y * weight.z);
+    }
+    return value;
   }
 
   // Musgrave-style ridged multifractal: each octave is weighted by the previous
@@ -361,6 +357,9 @@ export const fragmentShader = `
   }
 
   vec2 ridgeRiftSignals(vec3 p, vec3 seed) {
+#ifndef FEATURE_RIDGES
+    return vec2(0.0);
+#else
     float ridgeFrequency = max(0.1, uRidgeFrequency);
     float riftFrequency = max(0.1, uRiftFrequency);
 
@@ -403,6 +402,7 @@ export const fragmentShader = `
     float riftDepth = riftSharp * depthFactor * uRiftStrength;
 
     return vec2(ridgeHeight, riftDepth);
+#endif
   }
 
   float ridgeRiftHeight(vec3 p, vec3 seed) {
@@ -806,6 +806,9 @@ export const fragmentShader = `
   vec4 sampleIceCover(vec3 spherePos, vec3 seed, out float iceFractures, out vec2 iceMargin) {
     iceFractures = 0.0;
     iceMargin = vec2(0.0);
+#ifndef FEATURE_ICE
+    return vec4(0.0);
+#else
     if (uEnableIceCaps != 1 || uIceCapCoverage <= 0.0) return vec4(0.0);
 
     float latitude = abs(spherePos.y);
@@ -868,6 +871,7 @@ export const fragmentShader = `
       snowValue = clamp(0.45 + snowNoise * 0.7, -1.0, 1.0);
     }
     return vec4(iceMask, snowMask, iceValue, snowValue);
+#endif
   }
 
   float exposedRidgeMask(float ridgeHeight) {

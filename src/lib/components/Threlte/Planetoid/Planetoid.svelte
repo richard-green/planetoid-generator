@@ -35,6 +35,7 @@
     createPlanetoidNormalTexture,
     disposeGeneratedTexture,
     precompilePlanetoidPrograms,
+    planetoidShaderFeatures,
     type DustCloudShape,
     type LavaShape,
     type LiquidShape,
@@ -293,17 +294,34 @@
 
   // The texture programs compile in the background. Generating a texture before they are ready
   // would block the page inside the first render for the whole compile.
-  let baseProgramsReady = $state(false)
+  let baseFeatures = $state<number | undefined>(undefined)
   let cloudProgramsReady = $state(false)
   let cloudVolumeProgramsReady = $state(false)
   let lavaProgramsReady = $state(false)
-  let liquidProgramsReady = $state(false)
+  let liquidFeatures = $state<number | undefined>(undefined)
+
+  // The terrain features the settings need compiled. The texture effects render with the last
+  // compiled set, so the planet keeps its textures while a newly enabled feature compiles.
+  const shaderFeatures = $derived(
+    planetoidShaderFeatures({
+      enableSurfaceDetail,
+      enableLava,
+      enableIceCaps,
+      enableRidges,
+      enableRifts,
+    })
+  )
+
+  // Programs that already include everything needed are kept, so turning a feature off is instant.
+  const covers = (compiled: number | undefined, needed: number) =>
+    compiled !== undefined && (compiled & needed) === needed
 
   $effect(() => {
-    if (!renderer || !enableLiquid) return
+    const features = shaderFeatures
+    if (!renderer || !enableLiquid || covers(liquidFeatures, features)) return
     let cancelled = false
-    void precompilePlanetoidPrograms(renderer, 'liquid').then(() => {
-      if (!cancelled) liquidProgramsReady = true
+    void precompilePlanetoidPrograms(renderer, 'liquid', features).then(() => {
+      if (!cancelled) liquidFeatures = features
     })
     return () => {
       cancelled = true
@@ -322,10 +340,11 @@
   })
 
   $effect(() => {
-    if (!renderer) return
+    const features = shaderFeatures
+    if (!renderer || covers(baseFeatures, features)) return
     let cancelled = false
-    void precompilePlanetoidPrograms(renderer, 'base').then(() => {
-      if (!cancelled) baseProgramsReady = true
+    void precompilePlanetoidPrograms(renderer, 'base', features).then(() => {
+      if (!cancelled) baseFeatures = features
     })
     return () => {
       cancelled = true
@@ -778,7 +797,7 @@
   })
 
   $effect(() => {
-    if (!renderer || !baseProgramsReady) return
+    if (!renderer || baseFeatures === undefined) return
 
     const shape = shapeParameters
     const planetoidPalette = trackPalette(PlanetoidPalettes[palette])
@@ -817,6 +836,7 @@
         textureScale,
         colorTextureSize,
         {
+          features: baseFeatures,
           surfaceDetail,
           lava,
           liquid,
@@ -1042,7 +1062,7 @@
   })
 
   $effect(() => {
-    if (!renderer || !baseProgramsReady) return
+    if (!renderer || baseFeatures === undefined) return
 
     const shape = shapeParameters
     const textureSize = normalTextureSize
@@ -1102,15 +1122,21 @@
     }
 
     const normalTexture = traceSpan('effect:normalTexture', () =>
-      createPlanetoidNormalTexture(renderer, shape.noiseOffset, textureSize, detailOptions)
+      createPlanetoidNormalTexture(renderer, shape.noiseOffset, textureSize, {
+        ...detailOptions,
+        features: baseFeatures,
+      })
     )
     surfaceNormalTexture = normalTexture
 
     // The lake mask fills the same basins as the normal map, so it is baked from the same options.
     const liquidMask =
-      liquidTerrain && liquidProgramsReady
+      liquidTerrain && liquidFeatures !== undefined
         ? traceSpan('effect:liquidTexture', () =>
-            createPlanetoidLiquidTexture(renderer, shape.noiseOffset, textureSize, detailOptions)
+            createPlanetoidLiquidTexture(renderer, shape.noiseOffset, textureSize, {
+              ...detailOptions,
+              features: liquidFeatures,
+            })
           )
         : undefined
     liquidTexture = liquidMask
@@ -1182,6 +1208,24 @@
       material.needsUpdate = true
     }
     liquidRoughnessUniform.value = liquidRoughness
+    invalidate()
+  })
+
+  // Rendering is on demand, and Threlte cannot see textures, materials or geometry being changed
+  // directly, so request a frame whenever one of them does.
+  $effect(() => {
+    void [
+      surfaceColorTexture,
+      surfaceNormalTexture,
+      liquidTexture,
+      lavaTexture,
+      dustCloudTexture,
+      dustCloudNormalTexture,
+      dustCloudVolumeTexture,
+      massCentre,
+      lavaIntensity,
+      viewMode,
+    ]
     invalidate()
   })
 

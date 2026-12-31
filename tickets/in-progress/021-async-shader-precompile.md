@@ -56,3 +56,11 @@ and 54 s stall are not representative of a real GPU, and it cannot show the impr
 user's browser exposes the extension decides the benefit; the `parallel` flag in the log says. Gas Giant
 was not exercised. Not done: shrinking the programs themselves (020 follow-up: compile detail only when
 enabled, loop-fold the noise).
+
+Follow-up done: the planetoid programs now compile only the enabled terrain features (surface detail,
+lava, ice, ridges/rifts), and `perlin3`, the craterlet fields and the boulder fields are looped so
+the D3D compiler inlines one copy of each. A newly enabled feature compiles in the background while
+the planet keeps its previous textures; `scripts/lib/autoGenerate.ts` waits for that before
+exporting. On a GTX 970 (Chromium, ANGLE D3D11, cold cache) the default planetoid settles in about
+5 s. Colour, lava and liquid maps match the old output to within 2/255; the normal map's rugged
+layer differs in small isolated spots (mean 0.5/255).
